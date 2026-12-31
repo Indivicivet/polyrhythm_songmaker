@@ -138,31 +138,38 @@
     return out;
   }
 
-  function scoreTriadForWindow(triad, activeNotes, bassRootPc, prevRootPc, isFirstWindow) {
+  function scoreTriadForWindow(triad, activeNotes, autoBassPc, prevRootPc, isFirstWindow) {
     let score = 0;
 
     // Avoid harsh diminished triads unless heavily supported
     if (triad.quality === "dim") score -= 1.6;
-    if (isFirstWindow && triad.isTonic) score += 1.1;
+    if (isFirstWindow && triad.isTonic) score += 0.9;
+    // Slight preference for diatonic scale triads over borrowed/accidental triads unless notes justify them
+    if (triad.borrowed) score -= 0.45;
 
-    // Strong alignment with explicit or predicted bass root
-    if (bassRootPc !== null) {
-      if (triad.rootPc === bassRootPc) score += 4.2;
-      else if (triad.pcs[1] === bassRootPc) score += 1.4; // 1st inversion slash chord
-      else if (triad.pcs[2] === bassRootPc) score += 0.5;
-      else score -= 1.2;
+    // Balanced alignment with Auto-Bass (allows both root-position chords and musical 1st-inversion slash chords)
+    if (autoBassPc !== null) {
+      if (triad.rootPc === autoBassPc) score += 2.6;
+      else if (triad.pcs[1] === autoBassPc) score += 1.7; // 1st-inversion blend with melody
+      else if (triad.pcs[2] === autoBassPc) score += 0.7;
+      else score -= 0.9;
     }
 
+    // Score against ALL active user notes (giving upper melody clear melodic influence alongside bass!)
     for (let i = 0; i < activeNotes.length; i++) {
       const an = activeNotes[i];
-      const w = Math.min(2.5, 0.7 + an.overlap * 0.25) * (an.startsInWindow ? 1.2 : 0.85);
+      const melodyBoost = an.isUpper ? 1.25 : 0.95;
+      const w =
+        Math.min(2.4, 0.75 + an.overlap * 0.25) *
+        (an.startsInWindow ? 1.18 : 0.85) *
+        melodyBoost;
       const pc = an.pc;
       if (pc === triad.pcs[0]) {
         score += 2.6 * w;
       } else if (pc === triad.pcs[1]) {
-        score += 2.5 * w;
+        score += 2.7 * w; // Matching the chord's 3rd defines harmonic color strongly
       } else if (pc === triad.pcs[2]) {
-        score += 2.0 * w;
+        score += 2.1 * w;
       } else {
         // Penalize minor-second rubs against any chord tone
         let minSemitoneRub = 12;
@@ -171,10 +178,10 @@
           if (d < minSemitoneRub) minSemitoneRub = d;
         }
         if (minSemitoneRub === 1) {
-          score -= 2.4 * w;
+          score -= 2.8 * w;
         } else if (minSemitoneRub === 2) {
           // 9th / 6th / sus2 color tone: gentle neutral/slight positive
-          score += 0.35 * w;
+          score += 0.45 * w;
         }
       }
     }
@@ -182,12 +189,55 @@
     // Smooth harmonic progression preference (common-tone stay or circle-of-fifths motion)
     if (prevRootPc !== null) {
       const delta = (triad.rootPc - prevRootPc + 12) % 12;
-      if (delta === 0) score += 0.55;
+      if (delta === 0) score += 0.45;
       else if (delta === 5 || delta === 7) score += 0.65; // 4th / 5th motion
       else if (delta === 2 || delta === 10 || delta === 3 || delta === 9) score += 0.35;
     }
 
     return score;
+  }
+
+  // Add borrowed major/minor triads for any accidental pitches present in a window (e.g. D major for F#, Gm for Bb)
+  function extendCandidatesForAccidentals(baseCandidates, activeNotes, autoBassPc) {
+    const baseKeys = new Set(baseCandidates.map((t) => `${t.rootPc}:${t.quality}`));
+    const extraPcs = new Set();
+    for (let i = 0; i < activeNotes.length; i++) {
+      if (activeNotes[i].note.accidental) {
+        extraPcs.add(activeNotes[i].pc);
+      }
+    }
+    if (!extraPcs.size) return baseCandidates;
+
+    const out = baseCandidates.slice();
+    const rootsToTry = new Set();
+    extraPcs.forEach((pc) => {
+      rootsToTry.add(pc);              // accidental as root
+      rootsToTry.add((pc + 8) % 12);   // accidental as major 3rd (e.g. F# -> D major)
+      rootsToTry.add((pc + 9) % 12);   // accidental as minor 3rd (e.g. Bb -> G minor)
+      rootsToTry.add((pc + 5) % 12);   // accidental as 5th
+    });
+    if (autoBassPc !== null) rootsToTry.add(autoBassPc);
+
+    rootsToTry.forEach((r) => {
+      const specs = [
+        { q: "maj", pcs: [r, (r + 4) % 12, (r + 7) % 12] },
+        { q: "min", pcs: [r, (r + 3) % 12, (r + 7) % 12] },
+      ];
+      for (let s = 0; s < specs.length; s++) {
+        const key = `${r}:${specs[s].q}`;
+        if (!baseKeys.has(key)) {
+          baseKeys.add(key);
+          out.push({
+            rootPc: r,
+            pcs: specs[s].pcs,
+            quality: specs[s].q,
+            isTonic: false,
+            borrowed: true,
+          });
+        }
+      }
+    });
+    return out;
   }
 
   // Smooth voice-leading in the mid-low backing register (C3..G4 = MIDI 48..67)
@@ -267,13 +317,16 @@
     const windows = buildHarmonicWindows(metrics);
     const candidates = buildCandidateTriads(song.scale, song.root);
 
-    // Pre-scan explicit lowest-octave notes per window
+    // Pre-scan explicit lowest-octave notes & upper melody notes per window
     const windowInfo = windows.map((w) => {
-      const active = collectWindowNotes(song.notes, pitchRows, w.start, w.end);
+      const active = collectWindowNotes(song.notes, pitchRows, w.start, w.end).map((a) => ({
+        ...a,
+        isUpper: a.row >= lowestOctaveLimit,
+      }));
       const lowNotes = active
-        .filter((a) => a.row < lowestOctaveLimit)
+        .filter((a) => !a.isUpper)
         .sort((a, b) => a.note.start - b.note.start || a.midi - b.midi);
-      const upperNotes = active.filter((a) => a.row >= lowestOctaveLimit);
+      const upperNotes = active.filter((a) => a.isUpper);
       return {
         start: w.start,
         end: w.end,
@@ -284,14 +337,6 @@
       };
     });
 
-    // Pass 1: Determine best harmonic triad & bass pitch for every window (extrapolating in gaps!)
-    const bassEvents = [];
-    const chordEvents = [];
-    let prevRootPc = null;
-    let prevBassMidi = null;
-    let prevChordMidis = null;
-
-    // Helper to look ahead for the next explicit bass anchor (for smooth approach extrapolation in gaps)
     function findNextAnchorMidi(fromIdx) {
       for (let j = fromIdx + 1; j < windowInfo.length; j++) {
         if (windowInfo[j].anchorMidi !== null) return windowInfo[j].anchorMidi;
@@ -302,52 +347,19 @@
       return null;
     }
 
+    // PASS 1: Auto-Bass (user lowest-octave notes feed directly into auto-bass; gaps extrapolated smoothly)
+    const bassEvents = [];
+    const windowAutoBassPc = new Array(windowInfo.length).fill(null);
+    let prevBassMidi = null;
+    let prevBassPc = null;
+
     for (let i = 0; i < windowInfo.length; i++) {
       const w = windowInfo[i];
       const wLen = w.end - w.start;
 
-      // Determine bass root PC for harmonic scoring
-      let explicitBassPc = w.anchorMidi !== null ? ((w.anchorMidi % 12) + 12) % 12 : null;
-
-      // Score candidate triads
-      let chosenTriad = candidates[0];
-      if (w.active.length > 0) {
-        let bestScore = -Infinity;
-        for (let c = 0; c < candidates.length; c++) {
-          const sc = scoreTriadForWindow(
-            candidates[c],
-            w.active,
-            explicitBassPc,
-            prevRootPc,
-            i === 0
-          );
-          if (sc > bestScore) {
-            bestScore = sc;
-            chosenTriad = candidates[c];
-          }
-        }
-      } else if (prevRootPc !== null) {
-        // Silent gap window: hold previous harmony or step toward next anchor's dominant/tonic
-        const nextAnchor = findNextAnchorMidi(i);
-        const nextPc = nextAnchor !== null ? ((nextAnchor % 12) + 12) % 12 : prevRootPc;
-        const holdMatch = candidates.find((c) => c.rootPc === prevRootPc);
-        const domPc = (nextPc + 7) % 12;
-        const domMatch = candidates.find((c) => c.rootPc === domPc && c.quality !== "dim");
-        // On the final gap right before a new explicit anchor, prefer a leading V chord if diatonic
-        const nextIsAnchor = i + 1 < windowInfo.length && windowInfo[i + 1].anchorMidi !== null;
-        if (nextIsAnchor && domMatch && domPc !== prevRootPc) {
-          chosenTriad = domMatch;
-        } else if (holdMatch) {
-          chosenTriad = holdMatch;
-        }
-      }
-
-      // Build Auto-Bass events for this window
       if (w.lowNotes.length > 0) {
-        // Follow explicit lowest-octave notes tightly, and extrapolate if a large tail gap remains
         const startingLow = w.lowNotes.filter((ln) => ln.startsInWindow);
         if (startingLow.length > 0) {
-          // Deduplicate by start step (pick lowest pitch if lowest-octave chord)
           const byStart = new Map();
           for (let k = 0; k < startingLow.length; k++) {
             const ln = startingLow[k];
@@ -360,9 +372,9 @@
           );
           for (let k = 0; k < sortedStarts.length; k++) {
             const cur = sortedStarts[k];
-            const nextBoundary = k + 1 < sortedStarts.length ? sortedStarts[k + 1].note.start : w.end;
+            const nextBoundary =
+              k + 1 < sortedStarts.length ? sortedStarts[k + 1].note.start : w.end;
             const bassMidi = fitToBassRegister(cur.midi);
-            // Extend gently through gaps inside the beat window up to the next beat/note
             const dur = Math.max(cur.note.length, nextBoundary - cur.note.start);
             bassEvents.push({
               start: cur.note.start,
@@ -370,13 +382,14 @@
               midi: bassMidi,
               isPredicted: false,
             });
+            if (k === 0) windowAutoBassPc[i] = ((bassMidi % 12) + 12) % 12;
             prevBassMidi = bassMidi;
+            prevBassPc = ((bassMidi % 12) + 12) % 12;
           }
         } else {
-          // A held lowest-octave note from an earlier window continues across this beat
           const heldLow = w.lowNotes[0];
           const bassMidi = fitToBassRegister(heldLow.midi);
-          // Only re-articulate if no prior bass event already covers this beat
+          windowAutoBassPc[i] = ((bassMidi % 12) + 12) % 12;
           const alreadyCovered = bassEvents.some(
             (b) => b.start <= w.start && b.start + b.length > w.start
           );
@@ -387,17 +400,49 @@
               midi: bassMidi,
               isPredicted: false,
             });
-            prevBassMidi = bassMidi;
           }
+          prevBassMidi = bassMidi;
+          prevBassPc = windowAutoBassPc[i];
         }
       } else {
-        // Gap with no lowest-octave note: extrapolate bass root from inferred harmony & smooth voice leading
-        let targetMidi = fitToBassRegister(48 + chosenTriad.rootPc);
+        // Gap with no user lowest-octave note: extrapolate bass root from upper melody & next anchor
+        const localCandidates = extendCandidatesForAccidentals(candidates, w.active, null);
+        let chosenRootPc = prevBassPc !== null ? prevBassPc : candidates[0].rootPc;
+
+        if (w.upperNotes.length > 0) {
+          let bestTriad = localCandidates[0];
+          let bestScore = -Infinity;
+          for (let c = 0; c < localCandidates.length; c++) {
+            const sc = scoreTriadForWindow(
+              localCandidates[c],
+              w.upperNotes,
+              null,
+              prevBassPc,
+              i === 0
+            );
+            if (sc > bestScore) {
+              bestScore = sc;
+              bestTriad = localCandidates[c];
+            }
+          }
+          chosenRootPc = bestTriad.rootPc;
+        } else if (prevBassPc !== null) {
+          // Silent gap: approach next user anchor via dominant V on the final gap beat if diatonic
+          const nextAnchor = findNextAnchorMidi(i);
+          const nextPc = nextAnchor !== null ? ((nextAnchor % 12) + 12) % 12 : prevBassPc;
+          const domPc = (nextPc + 7) % 12;
+          const domMatch = candidates.find((c) => c.rootPc === domPc && c.quality !== "dim");
+          const nextIsAnchor = i + 1 < windowInfo.length && windowInfo[i + 1].anchorMidi !== null;
+          if (nextIsAnchor && domMatch && domPc !== prevBassPc) {
+            chosenRootPc = domPc;
+          }
+        }
+
+        let targetMidi = fitToBassRegister(48 + chosenRootPc);
         if (prevBassMidi !== null) {
-          // Choose octave of chosenTriad.rootPc closest to previous bass note within [36, 52]
           let bestM = targetMidi;
           let bestDist = Math.abs(targetMidi - prevBassMidi);
-          for (let cand = 36 + chosenTriad.rootPc; cand <= 52; cand += 12) {
+          for (let cand = 36 + chosenRootPc; cand <= 52; cand += 12) {
             const d = Math.abs(cand - prevBassMidi);
             if (d < bestDist) {
               bestDist = d;
@@ -412,11 +457,42 @@
           midi: targetMidi,
           isPredicted: true,
         });
+        windowAutoBassPc[i] = chosenRootPc;
         prevBassMidi = targetMidi;
+        prevBassPc = chosenRootPc;
+      }
+    }
+
+    // PASS 2: Auto-Chords (synthesized from ALL user notes -- melody + bass -- AND Pass-1 Auto-Bass)
+    const chordEvents = [];
+    let prevRootPc = null;
+    let prevChordMidis = null;
+
+    for (let i = 0; i < windowInfo.length; i++) {
+      const w = windowInfo[i];
+      const wLen = w.end - w.start;
+      const autoBassPc = windowAutoBassPc[i];
+      const localCandidates = extendCandidatesForAccidentals(candidates, w.active, autoBassPc);
+
+      let chosenTriad = localCandidates[0];
+      if (w.active.length > 0 || autoBassPc !== null) {
+        let bestScore = -Infinity;
+        for (let c = 0; c < localCandidates.length; c++) {
+          const sc = scoreTriadForWindow(
+            localCandidates[c],
+            w.active,
+            autoBassPc,
+            prevRootPc,
+            i === 0
+          );
+          if (sc > bestScore) {
+            bestScore = sc;
+            chosenTriad = localCandidates[c];
+          }
+        }
       }
 
-      // Build Auto-Chord voicing for this window
-      // Keep chords below the lowest active upper melody note when feasible so melody stays clear
+      // Keep chord voicings cleanly tucked under upper melody where possible
       let melodyFloor = 69;
       if (w.upperNotes.length > 0) {
         const minUpper = Math.min(...w.upperNotes.map((u) => u.midi));

@@ -924,29 +924,48 @@
         if (!span) continue;
         const mapped = this._findRowForMidi(pitchRows, ev.midi, true);
         if (!mapped) continue;
-        const rowInfo = pitchRows[mapped.row];
         const isSounding =
           playStep >= 0 && playStep >= ev.start && playStep < ev.start + ev.length;
 
         const padX = Math.min(4, cw * 0.14);
         const x = span.startCol * cw + padX;
         const w = Math.max(6, (span.endCol - span.startCol + 1) * cw - padX * 2);
-        const lineY = (numRows - 1 - mapped.row) * rh + rh - 2;
+        const lineY = (numRows - 1 - mapped.row) * rh + rh - 2.2;
 
+        // Distinct cool-slate bottom rail + tiny onset diamond pip so Auto-Bass never blurs into Auto-Chords or placed notes
         ctx.save();
-        ctx.strokeStyle = rowInfo.color.dark;
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#1e293b";
+        ctx.fillStyle = "#1e293b";
+        ctx.lineWidth = 2.6;
         ctx.lineCap = "round";
         if (ev.isPredicted) {
-          ctx.globalAlpha = isSounding ? 0.72 : 0.45;
-          ctx.setLineDash([5, 4]);
+          ctx.globalAlpha = isSounding ? 0.8 : 0.5;
+          ctx.setLineDash([4, 4]);
         } else {
-          ctx.globalAlpha = isSounding ? 0.8 : 0.52;
+          ctx.globalAlpha = isSounding ? 0.88 : 0.62;
         }
         ctx.beginPath();
-        ctx.moveTo(x + 1, lineY);
+        ctx.moveTo(x + 3, lineY);
         ctx.lineTo(x + w - 1, lineY);
         ctx.stroke();
+
+        // Subtle onset pip on left edge of each bass note (hollow for predicted gap, solid for tracked bass)
+        ctx.setLineDash([]);
+        const pipR = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, lineY - pipR);
+        ctx.lineTo(x + 2 + pipR, lineY);
+        ctx.lineTo(x + 2, lineY + pipR);
+        ctx.lineTo(x + 2 - pipR, lineY);
+        ctx.closePath();
+        if (ev.isPredicted) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+        } else {
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
