@@ -571,7 +571,7 @@
       const playX = this._playheadStepToX(playStep, metrics.totalSteps);
 
       this._renderRuler(song, metrics, playX);
-      this._renderMelody(song, metrics, pitchRows, playX);
+      this._renderMelody(song, metrics, pitchRows, playX, playStep);
       this._renderDrums(song, metrics, playX);
     }
 
@@ -673,7 +673,7 @@
       ctx.restore();
     }
 
-    _renderMelody(song, metrics, pitchRows, playX) {
+    _renderMelody(song, metrics, pitchRows, playX, playStep) {
       const canvas = this.melodyCanvas;
       const ctx = canvas.getContext("2d");
       const dpr = canvas.width / Math.max(1, this.gridW);
@@ -759,6 +759,12 @@
         ctx.stroke();
       }
 
+      // 4.5. Subtle Auto-Chord ghost capsules behind user notes
+      const { backingPlan } = this.getState();
+      if (backingPlan && song.autoChords) {
+        this._renderAutoChordGhosts(ctx, pitchRows, backingPlan, playStep);
+      }
+
       // 5. Placed melody notes (held capsules + sharp/flat indicators)
       const hiddenNoteId =
         this.dragState &&
@@ -822,6 +828,11 @@
         }
       }
 
+      // 6.5. Subtle Auto-Bass underline along the bottom edge of bottom-octave pitch rows
+      if (backingPlan && song.autoBass) {
+        this._renderAutoBassGhosts(ctx, pitchRows, backingPlan, playStep);
+      }
+
       // 7. Playhead vertical needle
       if (playX >= 0) {
         ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
@@ -829,6 +840,115 @@
       }
 
       ctx.restore();
+    }
+
+    _findRowForMidi(pitchRows, midi, foldIntoBottomOctave) {
+      if (!pitchRows.length) return null;
+      let target = midi;
+      if (foldIntoBottomOctave) {
+        const minMidi = pitchRows[0].midi;
+        while (target < minMidi) target += 12;
+      }
+      for (let r = 0; r < pitchRows.length; r++) {
+        if (pitchRows[r].midi === target) return { row: r, accidental: 0 };
+      }
+      for (let r = 0; r < pitchRows.length; r++) {
+        if (pitchRows[r].midi === target - 1) return { row: r, accidental: 1 };
+        if (pitchRows[r].midi === target + 1) return { row: r, accidental: -1 };
+      }
+      return null;
+    }
+
+    _renderAutoChordGhosts(ctx, pitchRows, backingPlan, playStep) {
+      if (!backingPlan.chordEvents.length) return;
+      const cw = this.cellW;
+      const rh = this.rowH;
+      const numRows = pitchRows.length;
+
+      for (let i = 0; i < backingPlan.chordEvents.length; i++) {
+        const ev = backingPlan.chordEvents[i];
+        const span = this._getNoteVisualSpan(ev);
+        if (!span) continue;
+        const isSounding =
+          playStep >= 0 && playStep >= ev.start && playStep < ev.start + ev.length;
+
+        const padX = Math.min(3.5, cw * 0.14);
+        const padY = Math.min(3.5, rh * 0.16);
+        const x = span.startCol * cw + padX;
+        const w = Math.max(6, (span.endCol - span.startCol + 1) * cw - padX * 2);
+        const h = Math.max(7, rh - padY * 2);
+        const radius = Math.min(6, h * 0.32, w * 0.32);
+
+        for (let m = 0; m < ev.midis.length; m++) {
+          const mapped = this._findRowForMidi(pitchRows, ev.midis[m], false);
+          if (!mapped) continue;
+          const rowInfo = pitchRows[mapped.row];
+          const y = (numRows - 1 - mapped.row) * rh + padY;
+
+          ctx.save();
+          ctx.globalAlpha = isSounding ? 0.22 : 0.11;
+          ctx.fillStyle = rowInfo.color.fill;
+          roundRectPath(ctx, x, y, w, h, radius);
+          ctx.fill();
+
+          ctx.globalAlpha = isSounding ? 0.5 : 0.32;
+          ctx.strokeStyle = rowInfo.color.dark;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          roundRectPath(ctx, x + 0.5, y + 0.5, w - 1, h - 1, Math.max(2, radius - 0.5));
+          ctx.stroke();
+
+          if (mapped.accidental !== 0 && w >= 18) {
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.48;
+            ctx.fillStyle = rowInfo.color.dark;
+            ctx.font = `700 ${Math.max(9, Math.min(11, Math.floor(h * 0.58)))}px system-ui, sans-serif`;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(mapped.accidental > 0 ? "♯" : "♭", x + 4, y + h / 2 + 0.5);
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    _renderAutoBassGhosts(ctx, pitchRows, backingPlan, playStep) {
+      if (!backingPlan.bassEvents.length) return;
+      const cw = this.cellW;
+      const rh = this.rowH;
+      const numRows = pitchRows.length;
+
+      for (let i = 0; i < backingPlan.bassEvents.length; i++) {
+        const ev = backingPlan.bassEvents[i];
+        const span = this._getNoteVisualSpan(ev);
+        if (!span) continue;
+        const mapped = this._findRowForMidi(pitchRows, ev.midi, true);
+        if (!mapped) continue;
+        const rowInfo = pitchRows[mapped.row];
+        const isSounding =
+          playStep >= 0 && playStep >= ev.start && playStep < ev.start + ev.length;
+
+        const padX = Math.min(4, cw * 0.14);
+        const x = span.startCol * cw + padX;
+        const w = Math.max(6, (span.endCol - span.startCol + 1) * cw - padX * 2);
+        const lineY = (numRows - 1 - mapped.row) * rh + rh - 2;
+
+        ctx.save();
+        ctx.strokeStyle = rowInfo.color.dark;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = "round";
+        if (ev.isPredicted) {
+          ctx.globalAlpha = isSounding ? 0.72 : 0.45;
+          ctx.setLineDash([5, 4]);
+        } else {
+          ctx.globalAlpha = isSounding ? 0.8 : 0.52;
+        }
+        ctx.beginPath();
+        ctx.moveTo(x + 1, lineY);
+        ctx.lineTo(x + w - 1, lineY);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     _drawNoteCapsule(ctx, startCol, endCol, visualRow, rowInfo, accidental, flash, isDraft, isHovered) {

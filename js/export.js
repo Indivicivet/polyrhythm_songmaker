@@ -165,15 +165,17 @@
 
       // Schedule sidechain ducking in strict chronological step order
       if (song.sidechain && backing) {
+        const scAmt = song.sidechainDepth ?? 0.75;
         for (let step = 0; step < metrics.totalSteps; step++) {
           const t = loopStart + step * stepDur;
           if (kickSet.has(step)) {
-            graph.triggerSidechain(t, "kick", scRelease);
+            graph.triggerSidechain(t, "kick", scRelease, scAmt);
           } else if (snareSet.has(step) || clapSet.has(step)) {
             graph.triggerSidechain(
               t,
               hasAnyKick ? "snare" : "medium",
-              hasAnyKick ? Math.min(0.12, scRelease * 0.55) : scRelease * 0.85
+              hasAnyKick ? Math.min(0.12, scRelease * 0.55) : scRelease * 0.85,
+              scAmt
             );
           }
         }

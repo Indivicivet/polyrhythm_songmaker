@@ -84,6 +84,7 @@
       autoBass: false,
       autoChords: false,
       sidechain: true,
+      sidechainDepth: 0.75,
       viewMode: "all", // "all" | "beats"
       notes: [],
       drums: createEmptyDrums(),
@@ -338,6 +339,7 @@
     base.autoBass = Boolean(raw.autoBass);
     base.autoChords = Boolean(raw.autoChords);
     base.sidechain = raw.sidechain !== false;
+    base.sidechainDepth = Math.max(0, Math.min(1, Number(raw.sidechainDepth ?? 0.75)));
     base.viewMode = raw.viewMode === "beats" ? "beats" : "all";
 
     const metrics = PolySong.Polyrhythm.computeGridMetrics(
@@ -561,6 +563,7 @@
       ab: song.autoBass ? 1 : 0,
       ac: song.autoChords ? 1 : 0,
       scb: song.sidechain ? 1 : 0,
+      scd: Math.round((song.sidechainDepth ?? 0.75) * 100) / 100,
       vm: song.viewMode,
       n: song.notes.map((n) =>
         n.accidental ? [n.row, n.start, n.length, n.accidental] : [n.row, n.start, n.length]
@@ -602,6 +605,7 @@
         autoBass: compact.ab === 1,
         autoChords: compact.ac === 1,
         sidechain: compact.scb !== 0,
+        sidechainDepth: compact.scd !== undefined ? compact.scd : 0.75,
         viewMode: compact.vm,
         notes: Array.isArray(compact.n)
           ? compact.n.map((a) => ({

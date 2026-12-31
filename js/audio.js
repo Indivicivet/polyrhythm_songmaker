@@ -212,10 +212,22 @@
         }
         convolver.buffer = irCache.get(key);
       },
-      triggerSidechain(t0, strength, releaseSec) {
-        // strength: "kick" (deep punchy pump) or "snare" (gentle secondary duck)
-        const bassDepth = strength === "kick" ? 0.16 : strength === "medium" ? 0.34 : 0.68;
-        const chordDepth = strength === "kick" ? 0.24 : strength === "medium" ? 0.42 : 0.72;
+      triggerSidechain(t0, strength, releaseSec, depthAmount) {
+        // depthAmount in [0, 1] scales how hard the backing buses duck on drum hits
+        const amt = Math.max(0, Math.min(1, depthAmount === undefined ? 0.75 : depthAmount));
+        if (amt <= 0.01) return;
+        const bassDepth =
+          strength === "kick"
+            ? Math.max(0.06, 1 - amt * 1.08)
+            : strength === "medium"
+            ? Math.max(0.14, 1 - amt * 0.84)
+            : Math.max(0.38, 1 - amt * 0.42);
+        const chordDepth =
+          strength === "kick"
+            ? Math.max(0.08, 1 - amt * 0.98)
+            : strength === "medium"
+            ? Math.max(0.18, 1 - amt * 0.76)
+            : Math.max(0.42, 1 - amt * 0.36);
         applyDuckToNode(bassSidechain.gain, duckTracker.bass, t0, bassDepth, releaseSec);
         applyDuckToNode(chordsSidechain.gain, duckTracker.chords, t0, chordDepth, releaseSec * 1.08);
       },
@@ -1361,13 +1373,15 @@
       if (song.sidechain && (song.autoBass || song.autoChords)) {
         const hasAnyKick = (song.drums.kick || []).length > 0;
         const releaseSec = Math.max(0.13, Math.min(0.3, stepDur * 2.6));
+        const scAmt = song.sidechainDepth ?? 0.75;
         if (hitKick) {
-          this.graph.triggerSidechain(time, "kick", releaseSec);
+          this.graph.triggerSidechain(time, "kick", releaseSec, scAmt);
         } else if (hitBackbeat) {
           this.graph.triggerSidechain(
             time,
             hasAnyKick ? "snare" : "medium",
-            hasAnyKick ? Math.min(0.12, releaseSec * 0.55) : releaseSec * 0.85
+            hasAnyKick ? Math.min(0.12, releaseSec * 0.55) : releaseSec * 0.85,
+            scAmt
           );
         }
       }

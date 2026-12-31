@@ -243,33 +243,14 @@
         </div>
       </main>
 
-      <!-- Bottom Transport & Sound Bar -->
-      <footer class="bottom-bar">
-        <button
-          id="play-btn"
-          class="play-btn"
-          type="button"
-          title="Play / Stop (Space)"
-          aria-label="Play"
-        >
-          <span class="play-icon">▶</span>
-        </button>
-
-        <!-- Melody Voice + Reverb -->
+      <!-- Collapsible Advanced Mix Strip (hidden by default) -->
+      <div id="advanced-bar" class="advanced-bar hidden">
         <div class="bar-group">
-          <div id="melody-inst-seg" class="segmented" title="Main instrument">
-            <button type="button" data-val="marimba">Marimba</button>
-            <button type="button" data-val="piano">Piano</button>
-            <button type="button" data-val="synth">Synth</button>
-            <button type="button" data-val="strings">Strings</button>
-            <button type="button" data-val="woodwind">Woodwind</button>
-          </div>
-
           <div class="slider-pair" title="Main instrument reverb amount">
             <span class="micro-label">Reverb</span>
             <input
               id="reverb-slider"
-              class="range-input"
+              class="range-input adv-slider"
               type="range"
               min="0"
               max="100"
@@ -287,6 +268,55 @@
               aria-label="Reverb percent"
             />
             <span class="unit-label">%</span>
+          </div>
+        </div>
+        <div class="bar-group">
+          <div class="slider-pair" title="Sidechain ducking depth on Auto-Bass and Auto-Chords">
+            <span class="micro-label">Sidechain</span>
+            <input
+              id="sidechain-slider"
+              class="range-input adv-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="75"
+              aria-label="Sidechain depth"
+            />
+            <input
+              id="sidechain-num"
+              class="pair-num"
+              type="number"
+              min="0"
+              max="100"
+              value="75"
+              aria-label="Sidechain percent"
+            />
+            <span class="unit-label">%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Transport & Sound Bar -->
+      <footer class="bottom-bar">
+        <button
+          id="play-btn"
+          class="play-btn"
+          type="button"
+          title="Play / Stop (Space)"
+          aria-label="Play"
+        >
+          <span class="play-icon">▶</span>
+        </button>
+
+        <!-- Melody Voice -->
+        <div class="bar-group">
+          <div id="melody-inst-seg" class="segmented" title="Main instrument">
+            <button type="button" data-val="marimba">Marimba</button>
+            <button type="button" data-val="piano">Piano</button>
+            <button type="button" data-val="synth">Synth</button>
+            <button type="button" data-val="strings">Strings</button>
+            <button type="button" data-val="woodwind">Woodwind</button>
           </div>
         </div>
 
@@ -307,7 +337,7 @@
           </button>
         </div>
 
-        <!-- Auto Backing & Drum Sidechain -->
+        <!-- Auto Backing, Sidechain & Advanced -->
         <div class="bar-group backing-group">
           <label
             id="auto-bass-label"
@@ -333,10 +363,18 @@
             <input id="sidechain-check" type="checkbox" checked />
             <span>Sidechain</span>
           </label>
+          <label
+            id="advanced-label"
+            class="check-pill adv-pill"
+            title="Show Reverb % and Sidechain % sliders"
+          >
+            <input id="advanced-check" type="checkbox" />
+            <span>Advanced</span>
+          </label>
         </div>
 
-        <!-- Tempo -->
-        <div class="bar-group bar-right">
+        <!-- Big Tempo Slider -->
+        <div class="bar-group bar-right tempo-group">
           <div class="slider-pair tempo-pair" title="Tempo in BPM">
             <span class="micro-label">Tempo</span>
             <input

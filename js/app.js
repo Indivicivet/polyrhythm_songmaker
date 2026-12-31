@@ -118,6 +118,11 @@
       melodyInstSeg: document.getElementById("melody-inst-seg"),
       reverbSlider: document.getElementById("reverb-slider"),
       reverbNum: document.getElementById("reverb-num"),
+      sidechainSlider: document.getElementById("sidechain-slider"),
+      sidechainNum: document.getElementById("sidechain-num"),
+      advancedBar: document.getElementById("advanced-bar"),
+      advancedCheck: document.getElementById("advanced-check"),
+      advancedLabel: document.getElementById("advanced-label"),
       drumKitSeg: document.getElementById("drum-kit-seg"),
       snareToggleBtn: document.getElementById("snare-toggle-btn"),
       autoBassCheck: document.getElementById("auto-bass-check"),
@@ -606,6 +611,10 @@
       els.reverbSlider.value = revPct;
       els.reverbNum.value = revPct;
 
+      const scPct = Math.round((song.sidechainDepth ?? 0.75) * 100);
+      els.sidechainSlider.value = scPct;
+      els.sidechainNum.value = scPct;
+
       els.bpmSlider.value = song.bpm;
       els.bpmNum.value = song.bpm;
 
@@ -641,7 +650,7 @@
     }
 
     // Disable scroll wheel on range sliders (per interaction skill)
-    [els.reverbSlider, els.bpmSlider].forEach((slider) => {
+    [els.reverbSlider, els.sidechainSlider, els.bpmSlider].forEach((slider) => {
       slider.addEventListener(
         "wheel",
         (e) => {
@@ -798,6 +807,13 @@
       commitState(true);
     });
 
+    els.advancedCheck.addEventListener("change", () => {
+      const open = els.advancedCheck.checked;
+      els.advancedBar.classList.toggle("hidden", !open);
+      els.advancedLabel.classList.toggle("checked", open);
+      grid.layoutAndRender();
+    });
+
     // Reverb slider + synced numeric box
     function setReverbPercent(pct) {
       const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
@@ -809,6 +825,21 @@
     }
     els.reverbSlider.addEventListener("input", () => setReverbPercent(els.reverbSlider.value));
     els.reverbNum.addEventListener("change", () => setReverbPercent(els.reverbNum.value));
+
+    // Sidechain depth slider + synced numeric box
+    function setSidechainPercent(pct) {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      appState.song.sidechainDepth = clamped / 100;
+      els.sidechainSlider.value = clamped;
+      els.sidechainNum.value = clamped;
+      S.saveToLocalStorage(appState.song);
+    }
+    els.sidechainSlider.addEventListener("input", () =>
+      setSidechainPercent(els.sidechainSlider.value)
+    );
+    els.sidechainNum.addEventListener("change", () =>
+      setSidechainPercent(els.sidechainNum.value)
+    );
 
     // BPM slider + synced numeric box
     function setBpmValue(val) {

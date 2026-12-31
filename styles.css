@@ -65,8 +65,19 @@ body {
 
 .bottom-bar {
   border-top: 1px solid var(--border);
-  min-height: 60px;
+  min-height: 58px;
   padding: 7px 14px;
+}
+
+.advanced-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20px;
+  padding: 5px 14px;
+  background: #f8fafc;
+  border-top: 1px solid var(--border);
+  z-index: 19;
 }
 
 .bar-group {
@@ -434,6 +445,16 @@ body {
   opacity: 0.55;
 }
 
+.check-pill.adv-pill.checked {
+  background: #f1f5f9;
+  border-color: #64748b;
+  color: #0f172a;
+}
+
+.check-pill.adv-pill.checked input[type="checkbox"] {
+  accent-color: #334155;
+}
+
 /* Play Button */
 .play-btn {
   width: 42px;
@@ -482,14 +503,30 @@ body {
 }
 
 .range-input {
-  width: 86px;
+  width: 140px;
   accent-color: var(--accent);
   cursor: pointer;
   margin: 0;
 }
 
+.adv-slider {
+  width: 150px;
+}
+
+.tempo-group {
+  flex: 1 1 260px;
+  justify-content: flex-end;
+}
+
+.tempo-pair {
+  width: 100%;
+  max-width: 390px;
+}
+
 .tempo-slider {
-  width: 102px;
+  flex: 1 1 180px;
+  min-width: 165px;
+  width: auto;
 }
 
 .pair-num {
