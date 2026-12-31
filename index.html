@@ -106,13 +106,14 @@
           <div class="compact-stepper" title="Number of cycles (bars)">
             <span class="micro-label">Bars</span>
             <button id="cycles-dec" class="step-btn" type="button" aria-label="Fewer bars">−</button>
-            <input id="cycles-input" class="tiny-num" type="number" min="1" max="8" value="2" aria-label="Bars" />
+            <input id="cycles-input" class="tiny-num" type="number" min="1" max="16" value="2" aria-label="Bars" />
             <button id="cycles-inc" class="step-btn" type="button" aria-label="More bars">+</button>
           </div>
           <div id="subdiv-seg" class="segmented" title="Extra subdivision multiplier on top of LCM">
             <button type="button" data-val="1">×1</button>
             <button type="button" data-val="2">×2</button>
             <button type="button" data-val="3">×3</button>
+            <button type="button" data-val="4">×4</button>
           </div>
         </div>
 
@@ -196,6 +197,11 @@
                 <button id="save-json-btn" class="tool-btn" type="button">Save JSON</button>
                 <button id="load-json-btn" class="tool-btn" type="button">Load JSON</button>
                 <input id="load-json-input" type="file" accept=".json,application/json" class="hidden" />
+              </div>
+              <div class="pop-btn-row">
+                <button id="open-sm-import-btn" class="tool-btn primary-outline" type="button">
+                  Import Google Song Maker…
+                </button>
               </div>
               <div class="pop-divider"></div>
               <div class="pop-section-title">Audio &amp; MIDI export</div>
@@ -405,6 +411,74 @@
     <!-- Floating Right-Click Accidental Menu -->
     <div id="accidental-menu" class="context-menu hidden" role="menu"></div>
 
+    <!-- Google Song Maker Import Modal -->
+    <div id="sm-import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Import from Google Song Maker">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span class="modal-title">Import Google Song Maker</span>
+          <button id="sm-close-btn" class="icon-btn" type="button" aria-label="Close">×</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="modal-field">
+            <label class="pop-label" for="sm-url-input">Song Maker URL or ID (optional)</label>
+            <div class="modal-input-row">
+              <input
+                id="sm-url-input"
+                class="text-input"
+                type="text"
+                placeholder="https://musiclab.chromeexperiments.com/Song-Maker/song/..."
+              />
+              <button id="sm-fetch-btn" class="tool-btn" type="button">Get MIDI</button>
+            </div>
+            <div id="sm-cors-helper" class="cors-helper hidden"></div>
+          </div>
+
+          <div class="modal-field">
+            <span class="pop-label">Song Maker .mid file</span>
+            <div id="sm-dropzone" class="dropzone" tabindex="0">
+              <span id="sm-file-label">Drop a .mid file here or click to choose</span>
+              <input id="sm-mid-input" type="file" accept=".mid,.midi,audio/midi" class="hidden" />
+            </div>
+          </div>
+
+          <div class="modal-grid-2">
+            <div class="modal-field">
+              <label class="pop-label" for="sm-beats-input">Beats per bar</label>
+              <input
+                id="sm-beats-input"
+                class="text-input"
+                type="number"
+                min="1"
+                max="16"
+                placeholder="Auto"
+              />
+            </div>
+            <div class="modal-field">
+              <label class="pop-label" for="sm-subdiv-input">Split beats into</label>
+              <input
+                id="sm-subdiv-input"
+                class="text-input"
+                type="number"
+                min="1"
+                max="16"
+                placeholder="Auto"
+              />
+            </div>
+          </div>
+
+          <div id="sm-preview" class="sm-preview hidden"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="sm-cancel-btn" class="tool-btn" type="button">Cancel</button>
+          <button id="sm-apply-btn" class="tool-btn accent-btn" type="button" disabled>
+            Import Song
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Subtle Status Toast -->
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
@@ -412,6 +486,7 @@
     <script defer src="js/theory.js"></script>
     <script defer src="js/state.js"></script>
     <script defer src="js/backing.js"></script>
+    <script defer src="js/songmaker_import.js"></script>
     <script defer src="js/audio.js"></script>
     <script defer src="js/export.js"></script>
     <script defer src="js/canvas.js"></script>

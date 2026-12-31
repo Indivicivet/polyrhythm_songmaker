@@ -106,6 +106,20 @@
       saveJsonBtn: document.getElementById("save-json-btn"),
       loadJsonBtn: document.getElementById("load-json-btn"),
       loadJsonInput: document.getElementById("load-json-input"),
+      openSmImportBtn: document.getElementById("open-sm-import-btn"),
+      smModal: document.getElementById("sm-import-modal"),
+      smCloseBtn: document.getElementById("sm-close-btn"),
+      smCancelBtn: document.getElementById("sm-cancel-btn"),
+      smUrlInput: document.getElementById("sm-url-input"),
+      smFetchBtn: document.getElementById("sm-fetch-btn"),
+      smCorsHelper: document.getElementById("sm-cors-helper"),
+      smDropzone: document.getElementById("sm-dropzone"),
+      smFileLabel: document.getElementById("sm-file-label"),
+      smMidInput: document.getElementById("sm-mid-input"),
+      smBeatsInput: document.getElementById("sm-beats-input"),
+      smSubdivInput: document.getElementById("sm-subdiv-input"),
+      smPreview: document.getElementById("sm-preview"),
+      smApplyBtn: document.getElementById("sm-apply-btn"),
       exportLoopsSeg: document.getElementById("export-loops-seg"),
       exportWavBtn: document.getElementById("export-wav-btn"),
       exportMidiBtn: document.getElementById("export-midi-btn"),
@@ -707,11 +721,11 @@
       if (next !== appState.song.cycles) applyTimingChange(appState.song.pulses, appState.song.subdiv, next);
     });
     els.cyclesInc.addEventListener("click", () => {
-      const next = Math.min(8, appState.song.cycles + 1);
+      const next = Math.min(16, appState.song.cycles + 1);
       if (next !== appState.song.cycles) applyTimingChange(appState.song.pulses, appState.song.subdiv, next);
     });
     els.cyclesInput.addEventListener("change", () => {
-      const next = Math.max(1, Math.min(8, Math.round(Number(els.cyclesInput.value) || 1)));
+      const next = Math.max(1, Math.min(16, Math.round(Number(els.cyclesInput.value) || 1)));
       applyTimingChange(appState.song.pulses, appState.song.subdiv, next);
     });
 
@@ -974,6 +988,155 @@
       reader.readAsText(file);
     });
 
+    // --- Google Song Maker Importer Modal ---
+    const smImportState = {
+      midiBytes: null,
+      meta: null,
+      result: null,
+    };
+
+    function openSmModal() {
+      closeAllPopovers();
+      els.smModal.classList.remove("hidden");
+      els.smUrlInput.focus();
+    }
+
+    function closeSmModal() {
+      els.smModal.classList.add("hidden");
+    }
+
+    function refreshSmPreview() {
+      if (!smImportState.midiBytes) {
+        smImportState.result = null;
+        els.smPreview.classList.add("hidden");
+        els.smApplyBtn.disabled = true;
+        return;
+      }
+
+      const beatsOverride = Number(els.smBeatsInput.value) || undefined;
+      const subdivOverride = Number(els.smSubdivInput.value) || undefined;
+
+      try {
+        const converted = PolySong.SongMakerImport.convertSongMakerMidiToPolySong(
+          smImportState.midiBytes,
+          {
+            meta: smImportState.meta,
+            beatsPerBar: beatsOverride,
+            subdivision: subdivOverride,
+          }
+        );
+        smImportState.result = converted;
+        const sm = converted.summary;
+        const drumParts = [`${sm.kickCount} kick`, `${sm.hatCount} hat`];
+        if (sm.snareCount) drumParts.push(`${sm.snareCount} snare`);
+        if (sm.clapCount) drumParts.push(`${sm.clapCount} clap`);
+
+        els.smPreview.className = "sm-preview";
+        els.smPreview.innerHTML = `
+          <div class="sm-preview-main">${sm.reason}</div>
+          <div>${sm.bars} bar${sm.bars === 1 ? "" : "s"} · ${sm.bpm} BPM · ${sm.scaleLabel} (${sm.octaves} oct)</div>
+          <div>${sm.melodyCount} melody notes · ${drumParts.join(", ")}</div>
+        `;
+        els.smApplyBtn.disabled = false;
+      } catch (err) {
+        smImportState.result = null;
+        els.smPreview.className = "sm-preview error";
+        els.smPreview.textContent = err && err.message ? err.message : "Could not parse MIDI file.";
+        els.smApplyBtn.disabled = true;
+      }
+    }
+
+    function loadMidiFileObj(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        smImportState.midiBytes = new Uint8Array(reader.result);
+        els.smFileLabel.textContent = file.name;
+        refreshSmPreview();
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    els.openSmImportBtn.addEventListener("click", openSmModal);
+    els.smCloseBtn.addEventListener("click", closeSmModal);
+    els.smCancelBtn.addEventListener("click", closeSmModal);
+    els.smModal.addEventListener("pointerdown", (e) => {
+      if (e.target === els.smModal) closeSmModal();
+    });
+
+    els.smFetchBtn.addEventListener("click", async () => {
+      const songId = PolySong.SongMakerImport.extractSongMakerId(els.smUrlInput.value);
+      if (!songId) {
+        els.smCorsHelper.classList.remove("hidden");
+        els.smCorsHelper.textContent =
+          "Enter a Song Maker link (musiclab.chromeexperiments.com/Song-Maker/song/...) or numeric ID.";
+        return;
+      }
+
+      els.smFetchBtn.disabled = true;
+      els.smFetchBtn.textContent = "Checking…";
+      els.smCorsHelper.classList.add("hidden");
+
+      const res = await PolySong.SongMakerImport.tryFetchSongMakerById(songId);
+      els.smFetchBtn.disabled = false;
+      els.smFetchBtn.textContent = "Get MIDI";
+
+      if (res.ok && res.midiBytes) {
+        smImportState.midiBytes = res.midiBytes;
+        smImportState.meta = res.meta;
+        els.smFileLabel.textContent = `Song Maker #${songId}.mid`;
+        if (res.meta) {
+          if (res.meta.beats) els.smBeatsInput.value = res.meta.beats;
+          if (res.meta.subdivision) els.smSubdivInput.value = res.meta.subdivision;
+        }
+        refreshSmPreview();
+      } else {
+        els.smCorsHelper.classList.remove("hidden");
+        els.smCorsHelper.innerHTML = `
+          <div>Browser CORS blocks direct fetch from Google Song Maker. Download the .mid in one click, then drop it below:</div>
+          <div class="cors-links">
+            <a href="${res.midiUrl}" target="_blank" rel="noopener">Download ${songId}.mid</a>
+            <a href="${res.pageUrl}" target="_blank" rel="noopener">Open in Song Maker</a>
+          </div>
+        `;
+      }
+    });
+
+    els.smDropzone.addEventListener("click", () => {
+      els.smMidInput.value = "";
+      els.smMidInput.click();
+    });
+    els.smDropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      els.smDropzone.classList.add("dragover");
+    });
+    els.smDropzone.addEventListener("dragleave", () => {
+      els.smDropzone.classList.remove("dragover");
+    });
+    els.smDropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      els.smDropzone.classList.remove("dragover");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      loadMidiFileObj(file);
+    });
+    els.smMidInput.addEventListener("change", () => {
+      const file = els.smMidInput.files && els.smMidInput.files[0];
+      loadMidiFileObj(file);
+    });
+
+    els.smBeatsInput.addEventListener("input", refreshSmPreview);
+    els.smSubdivInput.addEventListener("input", refreshSmPreview);
+
+    els.smApplyBtn.addEventListener("click", () => {
+      if (!smImportState.result) return;
+      appState.song = S.cloneSong(smImportState.result.song);
+      const sm = smImportState.result.summary;
+      grid.setZoomPx(null);
+      closeSmModal();
+      commitState();
+      showToast(`Imported Song Maker (${sm.reason})`);
+    });
+
     els.exportWavBtn.addEventListener("click", async () => {
       const ratio = P.formatRatio(appState.song.pulses).replace(/:/g, "-");
       els.exportWavBtn.disabled = true;
@@ -1009,6 +1172,7 @@
 
       if (e.key === "Escape") {
         closeAllPopovers();
+        closeSmModal();
         return;
       }
 

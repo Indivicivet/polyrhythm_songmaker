@@ -314,7 +314,7 @@
 
     base.pulses = PolySong.Polyrhythm.normalizePulses(raw.pulses);
     base.subdiv = Math.max(1, Math.min(4, Math.round(Number(raw.subdiv) || 1)));
-    base.cycles = Math.max(1, Math.min(8, Math.round(Number(raw.cycles) || 2)));
+    base.cycles = Math.max(1, Math.min(16, Math.round(Number(raw.cycles) || 2)));
     base.bpm = Math.max(40, Math.min(240, Math.round(Number(raw.bpm) || 112)));
     base.bpmAnchor = ["0", "1", "2", "cycle"].includes(String(raw.bpmAnchor))
       ? String(raw.bpmAnchor)

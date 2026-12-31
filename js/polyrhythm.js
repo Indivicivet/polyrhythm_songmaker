@@ -177,7 +177,7 @@
     }
 
     const maxAllowedCycles = Math.max(1, Math.floor(MAX_TOTAL_STEPS / stepsPerCycle));
-    const requestedCycles = Math.max(1, Math.min(8, Math.round(cycles || 1)));
+    const requestedCycles = Math.max(1, Math.min(16, Math.round(cycles || 1)));
     const effectiveCycles = Math.min(requestedCycles, maxAllowedCycles);
     if (effectiveCycles < requestedCycles) {
       clamped = true;
