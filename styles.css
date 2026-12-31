@@ -359,7 +359,7 @@ body {
 }
 
 .cycle-time {
-  min-width: 62px;
+  min-width: 54px;
 }
 
 /* Toggle Chip (Snare) */
@@ -380,15 +380,69 @@ body {
   color: #6b21a8;
 }
 
+/* Backing & Sidechain Tickboxes */
+.backing-group {
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+}
+
+.check-pill {
+  height: 26px;
+  padding: 0 7px 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: #f8fafc;
+  color: #475569;
+  font: 600 11.5px/1 inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.check-pill:hover {
+  background: #f1f5f9;
+  color: var(--text);
+}
+
+.check-pill input[type="checkbox"] {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.check-pill.checked {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
+.check-pill.sidechain-pill.checked {
+  background: #ecfdf5;
+  border-color: #34d399;
+  color: #047857;
+}
+
+.check-pill.sidechain-pill.checked input[type="checkbox"] {
+  accent-color: #059669;
+}
+
+.check-pill.dimmed {
+  opacity: 0.55;
+}
+
 /* Play Button */
 .play-btn {
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: none;
   background: var(--accent);
   color: #ffffff;
-  font-size: 18px;
+  font-size: 17px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -428,24 +482,24 @@ body {
 }
 
 .range-input {
-  width: 112px;
+  width: 86px;
   accent-color: var(--accent);
   cursor: pointer;
   margin: 0;
 }
 
 .tempo-slider {
-  width: 132px;
+  width: 102px;
 }
 
 .pair-num {
-  width: 52px;
-  height: 28px;
-  padding: 0 5px;
+  width: 46px;
+  height: 27px;
+  padding: 0 4px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   text-align: center;
-  font: 600 12.5px/1 inherit;
+  font: 600 12px/1 inherit;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }

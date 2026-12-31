@@ -76,6 +76,10 @@
     const ctx = new OfflineCtx(2, Math.ceil(totalSec * sampleRate), sampleRate);
     const graph = PolySong.Audio.createAudioGraph(ctx, song.reverbRoom, song.reverbWet);
     const noiseBuffer = PolySong.Audio.createNoiseBuffer(ctx, 1.5);
+    const backing =
+      song.autoBass || song.autoChords
+        ? PolySong.Backing.analyzeBacking(song, metrics, pitchRows)
+        : null;
 
     const notesByStep = new Map();
     for (let i = 0; i < song.notes.length; i++) {
@@ -85,6 +89,12 @@
     }
 
     const startOffset = 0.03;
+    const hasAnyKick = (song.drums.kick || []).length > 0;
+    const kickSet = new Set(song.drums.kick || []);
+    const clapSet = new Set(song.drums.clap || []);
+    const snareSet = new Set(song.showSnare ? song.drums.snare || [] : []);
+    const scRelease = Math.max(0.13, Math.min(0.3, stepDur * 2.6));
+
     for (let loop = 0; loop < loops; loop++) {
       const loopStart = startOffset + loop * loopDur;
 
@@ -114,6 +124,34 @@
         }
       });
 
+      if (backing && song.autoBass) {
+        for (let i = 0; i < backing.bassEvents.length; i++) {
+          const ev = backing.bassEvents[i];
+          PolySong.Audio.scheduleBassNote(
+            ctx,
+            graph.bassIn,
+            backing.pairing.bass.id,
+            PolySong.Theory.midiToFreq(ev.midi),
+            loopStart + ev.start * stepDur,
+            ev.length * stepDur
+          );
+        }
+      }
+
+      if (backing && song.autoChords) {
+        for (let i = 0; i < backing.chordEvents.length; i++) {
+          const ev = backing.chordEvents[i];
+          PolySong.Audio.scheduleChordVoicing(
+            ctx,
+            graph.chordsIn,
+            backing.pairing.chords.id,
+            ev.midis,
+            loopStart + ev.start * stepDur,
+            ev.length * stepDur
+          );
+        }
+      }
+
       const drums = PolySong.State.DRUM_DEFS;
       for (let dIdx = 0; dIdx < drums.length; dIdx++) {
         const d = drums[dIdx];
@@ -122,6 +160,22 @@
         for (let h = 0; h < hits.length; h++) {
           const t = loopStart + hits[h] * stepDur;
           PolySong.Audio.scheduleDrumHit(ctx, graph.drumIn, song.drumKit, d.id, t, noiseBuffer);
+        }
+      }
+
+      // Schedule sidechain ducking in strict chronological step order
+      if (song.sidechain && backing) {
+        for (let step = 0; step < metrics.totalSteps; step++) {
+          const t = loopStart + step * stepDur;
+          if (kickSet.has(step)) {
+            graph.triggerSidechain(t, "kick", scRelease);
+          } else if (snareSet.has(step) || clapSet.has(step)) {
+            graph.triggerSidechain(
+              t,
+              hasAnyKick ? "snare" : "medium",
+              hasAnyKick ? Math.min(0.12, scRelease * 0.55) : scRelease * 0.85
+            );
+          }
         }
       }
     }
@@ -270,19 +324,78 @@
       }
     }
 
+    const tracks = [
+      encodeMidiTrack(metaEvents),
+      encodeMidiTrack(melodyEvents),
+      encodeMidiTrack(drumEvents),
+    ];
+
+    if (song.autoBass || song.autoChords) {
+      const backing = PolySong.Backing.analyzeBacking(song, metrics, pitchRows);
+
+      if (song.autoBass && backing.bassEvents.length) {
+        const bassProg =
+          backing.pairing.bass.id === "synth_bass"
+            ? 38
+            : backing.pairing.bass.id === "upright_bass"
+            ? 32
+            : 33;
+        const bassEvents = [{ tick: 0, order: 0, bytes: [0xc1, bassProg] }];
+        for (let loop = 0; loop < loops; loop++) {
+          const baseTick = loop * ticksPerLoop;
+          for (let i = 0; i < backing.bassEvents.length; i++) {
+            const ev = backing.bassEvents[i];
+            const onTick = baseTick + Math.round(ev.start * ticksPerStep);
+            const durTicks = Math.max(60, Math.round(ev.length * ticksPerStep * 0.94));
+            bassEvents.push({ tick: onTick, order: 2, bytes: [0x91, ev.midi, 88] });
+            bassEvents.push({ tick: onTick + durTicks, order: 1, bytes: [0x81, ev.midi, 0] });
+          }
+        }
+        tracks.push(encodeMidiTrack(bassEvents));
+      }
+
+      if (song.autoChords && backing.chordEvents.length) {
+        const chordProgMap = {
+          piano_lh: 0,
+          epiano_pad: 4,
+          synth_pad: 89,
+          string_pad: 48,
+          harp_chords: 46,
+        };
+        const chordProg = chordProgMap[backing.pairing.chords.id] ?? 4;
+        const chordEvents = [{ tick: 0, order: 0, bytes: [0xc2, chordProg] }];
+        for (let loop = 0; loop < loops; loop++) {
+          const baseTick = loop * ticksPerLoop;
+          for (let i = 0; i < backing.chordEvents.length; i++) {
+            const ev = backing.chordEvents[i];
+            const onTick = baseTick + Math.round(ev.start * ticksPerStep);
+            const durTicks = Math.max(60, Math.round(ev.length * ticksPerStep * 0.94));
+            for (let m = 0; m < ev.midis.length; m++) {
+              chordEvents.push({ tick: onTick, order: 2, bytes: [0x92, ev.midis[m], 72] });
+              chordEvents.push({
+                tick: onTick + durTicks,
+                order: 1,
+                bytes: [0x82, ev.midis[m], 0],
+              });
+            }
+          }
+        }
+        tracks.push(encodeMidiTrack(chordEvents));
+      }
+    }
+
     const header = [];
     writeAscii(header, "MThd");
     writeUint32BE(header, 6);
     writeUint16BE(header, 1); // Format 1
-    writeUint16BE(header, 3); // 3 tracks
+    writeUint16BE(header, tracks.length);
     writeUint16BE(header, ppq);
 
-    const bytes = new Uint8Array([
-      ...header,
-      ...encodeMidiTrack(metaEvents),
-      ...encodeMidiTrack(melodyEvents),
-      ...encodeMidiTrack(drumEvents),
-    ]);
+    const flat = [...header];
+    for (let i = 0; i < tracks.length; i++) {
+      for (let j = 0; j < tracks[i].length; j++) flat.push(tracks[i][j]);
+    }
+    const bytes = new Uint8Array(flat);
 
     return new Blob([bytes], { type: "audio/midi" });
   }

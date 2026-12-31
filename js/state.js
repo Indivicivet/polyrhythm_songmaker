@@ -81,6 +81,9 @@
       reverbWet: 0.3,
       reverbRoom: "hall",
       showSnare: true,
+      autoBass: false,
+      autoChords: false,
+      sidechain: true,
       viewMode: "all", // "all" | "beats"
       notes: [],
       drums: createEmptyDrums(),
@@ -332,6 +335,9 @@
       ? raw.reverbRoom
       : "hall";
     base.showSnare = raw.showSnare !== false;
+    base.autoBass = Boolean(raw.autoBass);
+    base.autoChords = Boolean(raw.autoChords);
+    base.sidechain = raw.sidechain !== false;
     base.viewMode = raw.viewMode === "beats" ? "beats" : "all";
 
     const metrics = PolySong.Polyrhythm.computeGridMetrics(
@@ -552,6 +558,9 @@
       rw: Math.round(song.reverbWet * 100) / 100,
       rr: song.reverbRoom,
       ss: song.showSnare ? 1 : 0,
+      ab: song.autoBass ? 1 : 0,
+      ac: song.autoChords ? 1 : 0,
+      scb: song.sidechain ? 1 : 0,
       vm: song.viewMode,
       n: song.notes.map((n) =>
         n.accidental ? [n.row, n.start, n.length, n.accidental] : [n.row, n.start, n.length]
@@ -590,6 +599,9 @@
         reverbWet: compact.rw,
         reverbRoom: compact.rr,
         showSnare: compact.ss !== 0,
+        autoBass: compact.ab === 1,
+        autoChords: compact.ac === 1,
+        sidechain: compact.scb !== 0,
         viewMode: compact.vm,
         notes: Array.isArray(compact.n)
           ? compact.n.map((a) => ({

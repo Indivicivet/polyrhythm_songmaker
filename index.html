@@ -307,6 +307,34 @@
           </button>
         </div>
 
+        <!-- Auto Backing & Drum Sidechain -->
+        <div class="bar-group backing-group">
+          <label
+            id="auto-bass-label"
+            class="check-pill"
+            title="Auto-Bass: tracks lowest octave and extrapolates gaps"
+          >
+            <input id="auto-bass-check" type="checkbox" />
+            <span>Auto-Bass</span>
+          </label>
+          <label
+            id="auto-chords-label"
+            class="check-pill"
+            title="Auto-Chords: voice-led backing harmony matched to instrument"
+          >
+            <input id="auto-chords-check" type="checkbox" />
+            <span>Auto-Chords</span>
+          </label>
+          <label
+            id="sidechain-label"
+            class="check-pill sidechain-pill"
+            title="Sidechain auto-bass and auto-chords to the drums"
+          >
+            <input id="sidechain-check" type="checkbox" checked />
+            <span>Sidechain</span>
+          </label>
+        </div>
+
         <!-- Tempo -->
         <div class="bar-group bar-right">
           <div class="slider-pair tempo-pair" title="Tempo in BPM">
@@ -345,6 +373,7 @@
     <script defer src="js/polyrhythm.js"></script>
     <script defer src="js/theory.js"></script>
     <script defer src="js/state.js"></script>
+    <script defer src="js/backing.js"></script>
     <script defer src="js/audio.js"></script>
     <script defer src="js/export.js"></script>
     <script defer src="js/canvas.js"></script>

@@ -24,6 +24,7 @@
       song: initialSong,
       metrics: null,
       pitchRows: null,
+      backingPlan: null,
       exportLoops: 2,
     };
 
@@ -44,6 +45,11 @@
         appState.song.root,
         appState.song.startOctave,
         appState.song.octaves
+      );
+      appState.backingPlan = PolySong.Backing.analyzeBacking(
+        appState.song,
+        appState.metrics,
+        appState.pitchRows
       );
     }
 
@@ -114,6 +120,12 @@
       reverbNum: document.getElementById("reverb-num"),
       drumKitSeg: document.getElementById("drum-kit-seg"),
       snareToggleBtn: document.getElementById("snare-toggle-btn"),
+      autoBassCheck: document.getElementById("auto-bass-check"),
+      autoBassLabel: document.getElementById("auto-bass-label"),
+      autoChordsCheck: document.getElementById("auto-chords-check"),
+      autoChordsLabel: document.getElementById("auto-chords-label"),
+      sidechainCheck: document.getElementById("sidechain-check"),
+      sidechainLabel: document.getElementById("sidechain-label"),
       bpmSlider: document.getElementById("bpm-slider"),
       bpmNum: document.getElementById("bpm-num"),
       cycleTimeReadout: document.getElementById("cycle-time-readout"),
@@ -575,6 +587,21 @@
       setSegmentedActive(els.drumKitSeg, song.drumKit);
       els.snareToggleBtn.classList.toggle("active", song.showSnare);
 
+      const pairing = PolySong.Backing.getBackingPairing(song.melodyInstrument);
+      els.autoBassCheck.checked = Boolean(song.autoBass);
+      els.autoBassLabel.classList.toggle("checked", Boolean(song.autoBass));
+      els.autoBassLabel.title = `Auto-Bass (${pairing.bass.label}) — tracks lowest octave & extrapolates gaps`;
+
+      els.autoChordsCheck.checked = Boolean(song.autoChords);
+      els.autoChordsLabel.classList.toggle("checked", Boolean(song.autoChords));
+      els.autoChordsLabel.title = `Auto-Chords (${pairing.chords.label}) — voice-led backing harmony`;
+
+      const anyBacking = Boolean(song.autoBass || song.autoChords);
+      els.sidechainCheck.checked = Boolean(song.sidechain);
+      els.sidechainLabel.classList.toggle("checked", Boolean(song.sidechain));
+      els.sidechainLabel.classList.toggle("dimmed", !anyBacking);
+      audio.resetSidechainIfDisabled(song.sidechain && anyBacking);
+
       const revPct = Math.round(song.reverbWet * 100);
       els.reverbSlider.value = revPct;
       els.reverbNum.value = revPct;
@@ -746,6 +773,29 @@
     els.snareToggleBtn.addEventListener("click", () => {
       appState.song.showSnare = !appState.song.showSnare;
       commitState();
+    });
+
+    els.autoBassCheck.addEventListener("change", () => {
+      appState.song.autoBass = els.autoBassCheck.checked;
+      commitState(true);
+      if (appState.song.autoBass) {
+        const pairing = PolySong.Backing.getBackingPairing(appState.song.melodyInstrument);
+        showToast(`Auto-Bass on (${pairing.bass.label})`);
+      }
+    });
+
+    els.autoChordsCheck.addEventListener("change", () => {
+      appState.song.autoChords = els.autoChordsCheck.checked;
+      commitState(true);
+      if (appState.song.autoChords) {
+        const pairing = PolySong.Backing.getBackingPairing(appState.song.melodyInstrument);
+        showToast(`Auto-Chords on (${pairing.chords.label})`);
+      }
+    });
+
+    els.sidechainCheck.addEventListener("change", () => {
+      appState.song.sidechain = els.sidechainCheck.checked;
+      commitState(true);
     });
 
     // Reverb slider + synced numeric box

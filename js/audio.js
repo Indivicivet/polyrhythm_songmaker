@@ -101,12 +101,33 @@
     const drumIn = ctx.createGain();
     drumIn.gain.value = 0.92;
 
+    // Dedicated backing buses with sample-accurate sidechain ducking
+    const bassIn = ctx.createGain();
+    bassIn.gain.value = 0.88;
+    const bassSidechain = ctx.createGain();
+    bassSidechain.gain.value = 1.0;
+
+    const chordsIn = ctx.createGain();
+    chordsIn.gain.value = 0.72;
+    const chordsSidechain = ctx.createGain();
+    chordsSidechain.gain.value = 1.0;
+    const chordsReverbSend = ctx.createGain();
+    chordsReverbSend.gain.value = 0.28;
+
     melodyIn.connect(dryGain);
     dryGain.connect(compressor);
 
     melodyIn.connect(convolver);
     convolver.connect(wetGain);
     wetGain.connect(compressor);
+
+    bassIn.connect(bassSidechain);
+    bassSidechain.connect(compressor);
+
+    chordsIn.connect(chordsSidechain);
+    chordsSidechain.connect(compressor);
+    chordsSidechain.connect(chordsReverbSend);
+    chordsReverbSend.connect(convolver);
 
     drumIn.connect(compressor);
     compressor.connect(masterGain);
@@ -115,16 +136,55 @@
     const irCache = new Map();
     irCache.set(roomId || "hall", convolver.buffer);
 
+    const duckTracker = {
+      bass: { start: -1, startVal: 1.0, depth: 1.0, attack: 0.008, release: 0.2 },
+      chords: { start: -1, startVal: 1.0, depth: 1.0, attack: 0.008, release: 0.2 },
+    };
+
+    function evaluateDuckAt(st, t) {
+      if (st.start < 0 || t <= st.start) return 1.0;
+      const dt = t - st.start;
+      if (dt < st.attack) {
+        const f = dt / st.attack;
+        return st.startVal + (st.depth - st.startVal) * f;
+      }
+      const relDt = dt - st.attack;
+      if (relDt >= st.release) return 1.0;
+      const f = relDt / st.release;
+      return st.depth * Math.pow(1.0 / Math.max(0.05, st.depth), f);
+    }
+
+    function applyDuckToNode(gainParam, st, t0, depth, releaseSec) {
+      const safeDepth = Math.max(0.08, Math.min(0.95, depth));
+      const safeRel = Math.max(0.06, Math.min(0.45, releaseSec));
+      const attack = 0.008;
+      const curVal = Math.max(0.08, Math.min(1.0, evaluateDuckAt(st, t0)));
+
+      gainParam.cancelScheduledValues(t0);
+      gainParam.setValueAtTime(curVal, t0);
+      gainParam.linearRampToValueAtTime(safeDepth, t0 + attack);
+      gainParam.exponentialRampToValueAtTime(1.0, t0 + attack + safeRel);
+
+      st.start = t0;
+      st.startVal = curVal;
+      st.depth = safeDepth;
+      st.attack = attack;
+      st.release = safeRel;
+    }
+
     function applyWet(wetVal, atTime) {
       const w = Math.max(0, Math.min(1, Number(wetVal) || 0));
       const dry = 1 - 0.52 * w;
       const wet = w * 1.18;
+      const chordsSend = 0.14 + w * 0.32;
       if (atTime !== undefined) {
         dryGain.gain.setTargetAtTime(dry, atTime, 0.015);
         wetGain.gain.setTargetAtTime(wet, atTime, 0.015);
+        chordsReverbSend.gain.setTargetAtTime(chordsSend, atTime, 0.02);
       } else {
         dryGain.gain.value = dry;
         wetGain.gain.value = wet;
+        chordsReverbSend.gain.value = chordsSend;
       }
     }
 
@@ -133,6 +193,10 @@
     return {
       melodyIn,
       drumIn,
+      bassIn,
+      chordsIn,
+      bassSidechain,
+      chordsSidechain,
       dryGain,
       wetGain,
       convolver,
@@ -147,6 +211,22 @@
           irCache.set(key, createReverbImpulse(ctx, key));
         }
         convolver.buffer = irCache.get(key);
+      },
+      triggerSidechain(t0, strength, releaseSec) {
+        // strength: "kick" (deep punchy pump) or "snare" (gentle secondary duck)
+        const bassDepth = strength === "kick" ? 0.16 : strength === "medium" ? 0.34 : 0.68;
+        const chordDepth = strength === "kick" ? 0.24 : strength === "medium" ? 0.42 : 0.72;
+        applyDuckToNode(bassSidechain.gain, duckTracker.bass, t0, bassDepth, releaseSec);
+        applyDuckToNode(chordsSidechain.gain, duckTracker.chords, t0, chordDepth, releaseSec * 1.08);
+      },
+      resetSidechain() {
+        const now = ctx.currentTime;
+        bassSidechain.gain.cancelScheduledValues(now);
+        chordsSidechain.gain.cancelScheduledValues(now);
+        bassSidechain.gain.setTargetAtTime(1.0, now, 0.02);
+        chordsSidechain.gain.setTargetAtTime(1.0, now, 0.02);
+        duckTracker.bass.start = -1;
+        duckTracker.chords.start = -1;
       },
     };
   }
@@ -710,6 +790,347 @@
     src.stop(t0 + dur + 0.015);
   }
 
+  // --- Auto-Bass & Auto-Chord Backing Synthesizers ---
+
+  function scheduleBassNote(ctx, destination, bassVoiceId, freq, startTime, durationSec) {
+    const t0 = Math.max(startTime, ctx.currentTime);
+    const gateDur = Math.max(0.12, durationSec || 0.35);
+
+    if (bassVoiceId === "synth_bass") {
+      // Punchy analog sub + resonant lowpass sawtooth
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.Q.value = 3.2;
+      filter.frequency.setValueAtTime(Math.min(1400, freq * 8), t0);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 2.4), t0 + 0.16);
+
+      const env = ctx.createGain();
+      filter.connect(env);
+      env.connect(destination);
+
+      const saw = ctx.createOscillator();
+      saw.type = "sawtooth";
+      saw.frequency.setValueAtTime(freq, t0);
+      const sawG = ctx.createGain();
+      sawG.gain.value = 0.5;
+
+      const sub = ctx.createOscillator();
+      sub.type = "sine";
+      sub.frequency.setValueAtTime(freq, t0);
+      const subG = ctx.createGain();
+      subG.gain.value = 0.72;
+
+      saw.connect(sawG);
+      sawG.connect(filter);
+      sub.connect(subG);
+      subG.connect(filter);
+
+      const rel = 0.09;
+      const releaseStart = t0 + Math.max(0.08, gateDur * 0.94);
+      const endTime = releaseStart + rel + 0.02;
+
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.46, t0 + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.32, t0 + Math.min(0.16, gateDur * 0.5));
+      env.gain.linearRampToValueAtTime(0.28, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+      saw.start(t0);
+      sub.start(t0);
+      saw.stop(endTime);
+      sub.stop(endTime);
+      return;
+    }
+
+    if (bassVoiceId === "upright_bass") {
+      // Woody acoustic upright plucked bass
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.Q.value = 0.9;
+      filter.frequency.setValueAtTime(Math.min(950, freq * 6), t0);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(170, freq * 2.1), t0 + 0.22);
+
+      const env = ctx.createGain();
+      filter.connect(env);
+      env.connect(destination);
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = "triangle";
+      osc1.frequency.setValueAtTime(freq, t0);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(freq * 2, t0);
+      const g2 = ctx.createGain();
+      g2.gain.value = 0.22;
+
+      osc1.connect(filter);
+      osc2.connect(g2);
+      g2.connect(filter);
+
+      const rel = 0.14;
+      const releaseStart = t0 + Math.max(0.12, gateDur * 0.9);
+      const endTime = releaseStart + rel + 0.02;
+
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.56, t0 + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.22, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+      osc1.start(t0);
+      osc2.start(t0);
+      osc1.stop(endTime);
+      osc2.stop(endTime);
+      return;
+    }
+
+    // Default: warm fingered electric bass guitar
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = 1.6;
+    filter.frequency.setValueAtTime(Math.min(1800, freq * 10), t0);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(240, freq * 2.6), t0 + 0.18);
+
+    const env = ctx.createGain();
+    filter.connect(env);
+    env.connect(destination);
+
+    const fund = ctx.createOscillator();
+    fund.type = "sine";
+    fund.frequency.setValueAtTime(freq, t0);
+
+    const body = ctx.createOscillator();
+    body.type = "triangle";
+    body.frequency.setValueAtTime(freq, t0);
+    const bodyG = ctx.createGain();
+    bodyG.gain.value = 0.55;
+
+    const harm = ctx.createOscillator();
+    harm.type = "sawtooth";
+    harm.frequency.setValueAtTime(freq * 2, t0);
+    const harmG = ctx.createGain();
+    harmG.gain.setValueAtTime(0.22, t0);
+    harmG.gain.exponentialRampToValueAtTime(0.03, t0 + 0.14);
+
+    fund.connect(filter);
+    body.connect(bodyG);
+    bodyG.connect(filter);
+    harm.connect(harmG);
+    harmG.connect(filter);
+
+    const rel = 0.085;
+    const releaseStart = t0 + Math.max(0.09, gateDur * 0.94);
+    const endTime = releaseStart + rel + 0.02;
+
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(0.5, t0 + 0.007);
+    env.gain.exponentialRampToValueAtTime(0.3, t0 + Math.min(0.22, gateDur * 0.55));
+    env.gain.linearRampToValueAtTime(0.24, releaseStart);
+    env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+    fund.start(t0);
+    body.start(t0);
+    harm.start(t0);
+    fund.stop(endTime);
+    body.stop(endTime);
+    harm.stop(endTime);
+  }
+
+  function scheduleChordVoicing(ctx, destination, chordVoiceId, midis, startTime, durationSec) {
+    if (!midis || !midis.length) return;
+    const t0 = Math.max(startTime, ctx.currentTime);
+    const gateDur = Math.max(0.14, durationSec || 0.45);
+    const perNoteVel = 0.58 / Math.pow(midis.length, 0.5);
+
+    const strumStep =
+      chordVoiceId === "harp_chords" ? 0.022 : chordVoiceId === "piano_lh" ? 0.011 : 0.004;
+
+    for (let i = 0; i < midis.length; i++) {
+      const nt = t0 + i * strumStep;
+      const freq = PolySong.Theory.midiToFreq(midis[i]);
+      const ndur = Math.max(0.1, gateDur - i * strumStep);
+
+      if (chordVoiceId === "piano_lh") {
+        // Mellow left-hand felt piano
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(Math.min(2600, freq * 5.2), nt);
+        lp.frequency.exponentialRampToValueAtTime(Math.max(520, freq * 2.1), nt + 0.28);
+
+        const env = ctx.createGain();
+        lp.connect(env);
+        env.connect(destination);
+
+        const o1 = ctx.createOscillator();
+        o1.type = "triangle";
+        o1.frequency.setValueAtTime(freq, nt);
+
+        const o2 = ctx.createOscillator();
+        o2.type = "sine";
+        o2.frequency.setValueAtTime(freq * 2, nt);
+        const g2 = ctx.createGain();
+        g2.gain.value = 0.18;
+
+        o1.connect(lp);
+        o2.connect(g2);
+        g2.connect(lp);
+
+        const rel = 0.14;
+        const releaseStart = nt + ndur * 0.94;
+        const endTime = releaseStart + rel + 0.02;
+        const peak = 0.34 * perNoteVel;
+
+        env.gain.setValueAtTime(0.0001, nt);
+        env.gain.linearRampToValueAtTime(peak, nt + 0.01);
+        env.gain.exponentialRampToValueAtTime(Math.max(peak * 0.2, peak * Math.exp(-ndur * 0.9)), releaseStart);
+        env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+        o1.start(nt);
+        o2.start(nt);
+        o1.stop(endTime);
+        o2.stop(endTime);
+      } else if (chordVoiceId === "synth_pad") {
+        // Lush warm detuned analog poly-pad (shines under sidechain pumping!)
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = Math.min(2200, Math.max(700, freq * 3.8));
+        lp.Q.value = 1.1;
+
+        const env = ctx.createGain();
+        lp.connect(env);
+        env.connect(destination);
+
+        const o1 = ctx.createOscillator();
+        o1.type = "sawtooth";
+        o1.frequency.setValueAtTime(freq, nt);
+        o1.detune.setValueAtTime(-7, nt);
+
+        const o2 = ctx.createOscillator();
+        o2.type = "sawtooth";
+        o2.frequency.setValueAtTime(freq, nt);
+        o2.detune.setValueAtTime(7, nt);
+
+        o1.connect(lp);
+        o2.connect(lp);
+
+        const attack = Math.min(0.09, ndur * 0.32);
+        const rel = 0.22;
+        const releaseStart = nt + ndur * 0.96;
+        const endTime = releaseStart + rel + 0.03;
+        const peak = 0.2 * perNoteVel;
+
+        env.gain.setValueAtTime(0.0001, nt);
+        env.gain.linearRampToValueAtTime(peak, nt + attack);
+        env.gain.setValueAtTime(peak * 0.94, releaseStart);
+        env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+        o1.start(nt);
+        o2.start(nt);
+        o1.stop(endTime);
+        o2.stop(endTime);
+      } else if (chordVoiceId === "string_pad") {
+        // Warm low-mid bowed ensemble cushion
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = Math.min(1900, Math.max(650, freq * 3.2));
+
+        const env = ctx.createGain();
+        lp.connect(env);
+        env.connect(destination);
+
+        const o1 = ctx.createOscillator();
+        o1.type = "sawtooth";
+        o1.frequency.setValueAtTime(freq, nt);
+        o1.detune.setValueAtTime(-5, nt);
+
+        const o2 = ctx.createOscillator();
+        o2.type = "triangle";
+        o2.frequency.setValueAtTime(freq, nt);
+        o2.detune.setValueAtTime(5, nt);
+
+        o1.connect(lp);
+        o2.connect(lp);
+
+        const attack = Math.min(0.14, ndur * 0.42);
+        const rel = 0.26;
+        const releaseStart = nt + ndur * 0.96;
+        const endTime = releaseStart + rel + 0.03;
+        const peak = 0.24 * perNoteVel;
+
+        env.gain.setValueAtTime(0.0001, nt);
+        env.gain.linearRampToValueAtTime(peak, nt + attack);
+        env.gain.setValueAtTime(peak * 0.9, releaseStart);
+        env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+        o1.start(nt);
+        o2.start(nt);
+        o1.stop(endTime);
+        o2.stop(endTime);
+      } else if (chordVoiceId === "harp_chords") {
+        // Delicate plucked felt-harp accompaniment
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.setValueAtTime(Math.min(3200, freq * 6), nt);
+        lp.frequency.exponentialRampToValueAtTime(Math.max(650, freq * 2.2), nt + 0.3);
+
+        const env = ctx.createGain();
+        lp.connect(env);
+        env.connect(destination);
+
+        const o1 = ctx.createOscillator();
+        o1.type = "triangle";
+        o1.frequency.setValueAtTime(freq, nt);
+
+        o1.connect(lp);
+
+        const decay = Math.max(0.32, Math.min(1.1, ndur * 1.15));
+        const endTime = nt + decay + 0.03;
+        const peak = 0.36 * perNoteVel;
+
+        env.gain.setValueAtTime(0.0001, nt);
+        env.gain.linearRampToValueAtTime(peak, nt + 0.008);
+        env.gain.exponentialRampToValueAtTime(0.0001, nt + decay);
+
+        o1.start(nt);
+        o1.stop(endTime);
+      } else {
+        // epiano_pad: Warm Rhodes-style tine electric piano cushion
+        const env = ctx.createGain();
+        env.connect(destination);
+
+        const o1 = ctx.createOscillator();
+        o1.type = "sine";
+        o1.frequency.setValueAtTime(freq, nt);
+
+        const tine = ctx.createOscillator();
+        tine.type = "sine";
+        tine.frequency.setValueAtTime(freq * 3, nt);
+        const tg = ctx.createGain();
+        tg.gain.setValueAtTime(0.11 * perNoteVel, nt);
+        tg.gain.exponentialRampToValueAtTime(0.0001, nt + 0.12);
+
+        o1.connect(env);
+        tine.connect(tg);
+        tg.connect(env);
+
+        const rel = 0.18;
+        const releaseStart = nt + ndur * 0.95;
+        const endTime = releaseStart + rel + 0.03;
+        const peak = 0.32 * perNoteVel;
+
+        env.gain.setValueAtTime(0.0001, nt);
+        env.gain.linearRampToValueAtTime(peak, nt + 0.012);
+        env.gain.exponentialRampToValueAtTime(peak * 0.62, releaseStart);
+        env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + rel);
+
+        o1.start(nt);
+        tine.start(nt);
+        o1.stop(endTime);
+        tine.stop(endTime);
+      }
+    }
+  }
+
   class AudioEngine {
     constructor(getStateFn) {
       this.getState = getStateFn;
@@ -748,6 +1169,12 @@
       this.graph.setReverbWet(wet);
       if (roomId) {
         this.graph.setReverbRoom(roomId);
+      }
+    }
+
+    resetSidechainIfDisabled(sidechainEnabled) {
+      if (this.graph && !sidechainEnabled) {
+        this.graph.resetSidechain();
       }
     }
 
@@ -818,7 +1245,7 @@
 
       while (this.nextStepTime < this.ctx.currentTime + this.scheduleAheadSec) {
         const step = this.nextStepIndex % totalSteps;
-        this._scheduleStep(step, this.nextStepTime, stepDur, song, pitchRows);
+        this._scheduleStep(step, this.nextStepTime, stepDur, state);
 
         this.stepQueue.push({
           step,
@@ -834,7 +1261,8 @@
       }
     }
 
-    _scheduleStep(step, time, stepDur, song, pitchRows) {
+    _scheduleStep(step, time, stepDur, state) {
+      const { song, pitchRows } = state;
       // Collect melody notes starting on this step
       const startingNotes = [];
       for (let i = 0; i < song.notes.length; i++) {
@@ -874,14 +1302,52 @@
         }
       }
 
-      // Schedule active drum rows
+      // Schedule Auto-Bass & Auto-Chords backing tracks
+      const backing = state.backingPlan;
+      if (backing && (song.autoBass || song.autoChords)) {
+        if (song.autoBass) {
+          for (let i = 0; i < backing.bassEvents.length; i++) {
+            const ev = backing.bassEvents[i];
+            if (ev.start !== step) continue;
+            const freq = PolySong.Theory.midiToFreq(ev.midi);
+            scheduleBassNote(
+              this.ctx,
+              this.graph.bassIn,
+              backing.pairing.bass.id,
+              freq,
+              time,
+              ev.length * stepDur
+            );
+          }
+        }
+        if (song.autoChords) {
+          for (let i = 0; i < backing.chordEvents.length; i++) {
+            const ev = backing.chordEvents[i];
+            if (ev.start !== step) continue;
+            scheduleChordVoicing(
+              this.ctx,
+              this.graph.chordsIn,
+              backing.pairing.chords.id,
+              ev.midis,
+              time,
+              ev.length * stepDur
+            );
+          }
+        }
+      }
+
+      // Schedule active drum rows & trigger sidechain ducking on backing buses
       const drums = PolySong.State.DRUM_DEFS;
+      let hitKick = false;
+      let hitBackbeat = false;
       for (let i = 0; i < drums.length; i++) {
         const d = drums[i];
         if (d.id === "snare" && !song.showSnare) continue;
         const hits = song.drums[d.id];
         if (hits && hits.includes(step)) {
           scheduleDrumHit(this.ctx, this.graph.drumIn, song.drumKit, d.id, time, this.noiseBuffer);
+          if (d.id === "kick") hitKick = true;
+          else if (d.id === "snare" || d.id === "clap") hitBackbeat = true;
           this.hitFlashEvents.push({
             kind: "drum",
             drumId: d.id,
@@ -889,6 +1355,20 @@
             time,
             duration: 0.18,
           });
+        }
+      }
+
+      if (song.sidechain && (song.autoBass || song.autoChords)) {
+        const hasAnyKick = (song.drums.kick || []).length > 0;
+        const releaseSec = Math.max(0.13, Math.min(0.3, stepDur * 2.6));
+        if (hitKick) {
+          this.graph.triggerSidechain(time, "kick", releaseSec);
+        } else if (hitBackbeat) {
+          this.graph.triggerSidechain(
+            time,
+            hasAnyKick ? "snare" : "medium",
+            hasAnyKick ? Math.min(0.12, releaseSec * 0.55) : releaseSec * 0.85
+          );
         }
       }
 
@@ -925,6 +1405,8 @@
     createReverbImpulse,
     createAudioGraph,
     scheduleMelodyNote,
+    scheduleBassNote,
+    scheduleChordVoicing,
     scheduleDrumHit,
     AudioEngine,
   };
