@@ -81,10 +81,16 @@
       reverbWet: 0.3,
       reverbRoom: "hall",
       showSnare: true,
-      autoBass: false,
-      autoChords: false,
+      autoBass: true,
+      autoChords: true,
       sidechain: true,
       sidechainDepth: 0.75,
+      mix: {
+        melody: 1,
+        drums: 1,
+        bass: 1,
+        chords: 1,
+      },
       viewMode: "all", // "all" | "beats"
       notes: [],
       drums: createEmptyDrums(),
@@ -298,6 +304,12 @@
     return {
       ...song,
       pulses: song.pulses.slice(),
+      mix: {
+        melody: song.mix ? song.mix.melody : 1,
+        drums: song.mix ? song.mix.drums : 1,
+        bass: song.mix ? song.mix.bass : 1,
+        chords: song.mix ? song.mix.chords : 1,
+      },
       notes: song.notes.map((n) => ({ ...n })),
       drums: {
         hat: (song.drums.hat || []).slice(),
@@ -336,10 +348,17 @@
       ? raw.reverbRoom
       : "hall";
     base.showSnare = raw.showSnare !== false;
-    base.autoBass = Boolean(raw.autoBass);
-    base.autoChords = Boolean(raw.autoChords);
+    base.autoBass = raw.autoBass !== false;
+    base.autoChords = raw.autoChords !== false;
     base.sidechain = raw.sidechain !== false;
     base.sidechainDepth = Math.max(0, Math.min(1, Number(raw.sidechainDepth ?? 0.75)));
+    const rawMix = raw.mix && typeof raw.mix === "object" ? raw.mix : {};
+    base.mix = {
+      melody: Math.max(0, Math.min(1.5, Number(rawMix.melody ?? 1))),
+      drums: Math.max(0, Math.min(1.5, Number(rawMix.drums ?? 1))),
+      bass: Math.max(0, Math.min(1.5, Number(rawMix.bass ?? 1))),
+      chords: Math.max(0, Math.min(1.5, Number(rawMix.chords ?? 1))),
+    };
     base.viewMode = raw.viewMode === "beats" ? "beats" : "all";
 
     const metrics = PolySong.Polyrhythm.computeGridMetrics(
@@ -564,6 +583,12 @@
       ac: song.autoChords ? 1 : 0,
       scb: song.sidechain ? 1 : 0,
       scd: Math.round((song.sidechainDepth ?? 0.75) * 100) / 100,
+      mx: [
+        Math.round(((song.mix && song.mix.melody) ?? 1) * 100) / 100,
+        Math.round(((song.mix && song.mix.drums) ?? 1) * 100) / 100,
+        Math.round(((song.mix && song.mix.bass) ?? 1) * 100) / 100,
+        Math.round(((song.mix && song.mix.chords) ?? 1) * 100) / 100,
+      ],
       vm: song.viewMode,
       n: song.notes.map((n) =>
         n.accidental ? [n.row, n.start, n.length, n.accidental] : [n.row, n.start, n.length]
@@ -602,10 +627,18 @@
         reverbWet: compact.rw,
         reverbRoom: compact.rr,
         showSnare: compact.ss !== 0,
-        autoBass: compact.ab === 1,
-        autoChords: compact.ac === 1,
+        autoBass: compact.ab !== 0,
+        autoChords: compact.ac !== 0,
         sidechain: compact.scb !== 0,
         sidechainDepth: compact.scd !== undefined ? compact.scd : 0.75,
+        mix: Array.isArray(compact.mx)
+          ? {
+              melody: compact.mx[0],
+              drums: compact.mx[1],
+              bass: compact.mx[2],
+              chords: compact.mx[3],
+            }
+          : undefined,
         viewMode: compact.vm,
         notes: Array.isArray(compact.n)
           ? compact.n.map((a) => ({

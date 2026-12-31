@@ -251,55 +251,42 @@
 
       <!-- Collapsible Advanced Mix Strip (hidden by default) -->
       <div id="advanced-bar" class="advanced-bar hidden">
-        <div class="bar-group">
-          <div class="slider-pair" title="Main instrument reverb amount">
-            <span class="micro-label">Reverb</span>
-            <input
-              id="reverb-slider"
-              class="range-input adv-slider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value="30"
-              aria-label="Reverb amount"
-            />
-            <input
-              id="reverb-num"
-              class="pair-num"
-              type="number"
-              min="0"
-              max="100"
-              value="30"
-              aria-label="Reverb percent"
-            />
-            <span class="unit-label">%</span>
-          </div>
+        <div class="slider-pair" title="User melody notes volume">
+          <span class="micro-label">Melody</span>
+          <input id="mix-melody-slider" class="range-input adv-slider" type="range" min="0" max="150" step="1" value="100" aria-label="Melody volume" />
+          <input id="mix-melody-num" class="pair-num" type="number" min="0" max="150" value="100" aria-label="Melody volume percent" />
+          <span class="unit-label">%</span>
         </div>
-        <div class="bar-group">
-          <div class="slider-pair" title="Sidechain ducking depth on Auto-Bass and Auto-Chords">
-            <span class="micro-label">Sidechain</span>
-            <input
-              id="sidechain-slider"
-              class="range-input adv-slider"
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value="75"
-              aria-label="Sidechain depth"
-            />
-            <input
-              id="sidechain-num"
-              class="pair-num"
-              type="number"
-              min="0"
-              max="100"
-              value="75"
-              aria-label="Sidechain percent"
-            />
-            <span class="unit-label">%</span>
-          </div>
+        <div class="slider-pair" title="Drums volume">
+          <span class="micro-label">Drums</span>
+          <input id="mix-drums-slider" class="range-input adv-slider" type="range" min="0" max="150" step="1" value="100" aria-label="Drums volume" />
+          <input id="mix-drums-num" class="pair-num" type="number" min="0" max="150" value="100" aria-label="Drums volume percent" />
+          <span class="unit-label">%</span>
+        </div>
+        <div class="slider-pair" title="Auto-Bass volume">
+          <span class="micro-label">Bass</span>
+          <input id="mix-bass-slider" class="range-input adv-slider" type="range" min="0" max="150" step="1" value="100" aria-label="Auto-Bass volume" />
+          <input id="mix-bass-num" class="pair-num" type="number" min="0" max="150" value="100" aria-label="Auto-Bass volume percent" />
+          <span class="unit-label">%</span>
+        </div>
+        <div class="slider-pair" title="Auto-Chords volume">
+          <span class="micro-label">Chords</span>
+          <input id="mix-chords-slider" class="range-input adv-slider" type="range" min="0" max="150" step="1" value="100" aria-label="Auto-Chords volume" />
+          <input id="mix-chords-num" class="pair-num" type="number" min="0" max="150" value="100" aria-label="Auto-Chords volume percent" />
+          <span class="unit-label">%</span>
+        </div>
+        <div class="adv-divider"></div>
+        <div class="slider-pair" title="Main instrument reverb amount">
+          <span class="micro-label">Reverb</span>
+          <input id="reverb-slider" class="range-input adv-slider" type="range" min="0" max="100" step="1" value="30" aria-label="Reverb amount" />
+          <input id="reverb-num" class="pair-num" type="number" min="0" max="100" value="30" aria-label="Reverb percent" />
+          <span class="unit-label">%</span>
+        </div>
+        <div class="slider-pair" title="Sidechain ducking depth on Auto-Bass and Auto-Chords">
+          <span class="micro-label">Sidechain</span>
+          <input id="sidechain-slider" class="range-input adv-slider" type="range" min="0" max="100" step="1" value="75" aria-label="Sidechain depth" />
+          <input id="sidechain-num" class="pair-num" type="number" min="0" max="100" value="75" aria-label="Sidechain percent" />
+          <span class="unit-label">%</span>
         </div>
       </div>
 
@@ -350,7 +337,7 @@
             class="check-pill"
             title="Auto-Bass: tracks lowest octave and extrapolates gaps"
           >
-            <input id="auto-bass-check" type="checkbox" />
+            <input id="auto-bass-check" type="checkbox" checked />
             <span>Auto-Bass</span>
           </label>
           <label
@@ -358,7 +345,7 @@
             class="check-pill"
             title="Auto-Chords: voice-led backing harmony matched to instrument"
           >
-            <input id="auto-chords-check" type="checkbox" />
+            <input id="auto-chords-check" type="checkbox" checked />
             <span>Auto-Chords</span>
           </label>
           <label

@@ -78,19 +78,26 @@
     return buffer;
   }
 
-  function createAudioGraph(ctx, roomId, reverbWet) {
+  const BASE_BUS_GAINS = {
+    melody: 1.32,
+    drums: 0.92,
+    bass: 0.88,
+    chords: 0.72,
+  };
+
+  function createAudioGraph(ctx, roomId, reverbWet, mixLevels) {
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.9;
 
     const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.value = -10;
-    compressor.knee.value = 18;
-    compressor.ratio.value = 4;
-    compressor.attack.value = 0.005;
-    compressor.release.value = 0.16;
+    compressor.threshold.value = -8;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 3.5;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.15;
 
     const melodyIn = ctx.createGain();
-    melodyIn.gain.value = 1.0;
+    melodyIn.gain.value = BASE_BUS_GAINS.melody;
 
     const dryGain = ctx.createGain();
     const wetGain = ctx.createGain();
@@ -99,16 +106,16 @@
     convolver.buffer = createReverbImpulse(ctx, roomId || "hall");
 
     const drumIn = ctx.createGain();
-    drumIn.gain.value = 0.92;
+    drumIn.gain.value = BASE_BUS_GAINS.drums;
 
     // Dedicated backing buses with sample-accurate sidechain ducking
     const bassIn = ctx.createGain();
-    bassIn.gain.value = 0.88;
+    bassIn.gain.value = BASE_BUS_GAINS.bass;
     const bassSidechain = ctx.createGain();
     bassSidechain.gain.value = 1.0;
 
     const chordsIn = ctx.createGain();
-    chordsIn.gain.value = 0.72;
+    chordsIn.gain.value = BASE_BUS_GAINS.chords;
     const chordsSidechain = ctx.createGain();
     chordsSidechain.gain.value = 1.0;
     const chordsReverbSend = ctx.createGain();
@@ -188,7 +195,27 @@
       }
     }
 
+    function applyMix(mix, atTime) {
+      const m = mix || {};
+      const mVal = BASE_BUS_GAINS.melody * Math.max(0, Math.min(1.5, Number(m.melody ?? 1)));
+      const dVal = BASE_BUS_GAINS.drums * Math.max(0, Math.min(1.5, Number(m.drums ?? 1)));
+      const bVal = BASE_BUS_GAINS.bass * Math.max(0, Math.min(1.5, Number(m.bass ?? 1)));
+      const cVal = BASE_BUS_GAINS.chords * Math.max(0, Math.min(1.5, Number(m.chords ?? 1)));
+      if (atTime !== undefined) {
+        melodyIn.gain.setTargetAtTime(mVal, atTime, 0.015);
+        drumIn.gain.setTargetAtTime(dVal, atTime, 0.015);
+        bassIn.gain.setTargetAtTime(bVal, atTime, 0.015);
+        chordsIn.gain.setTargetAtTime(cVal, atTime, 0.015);
+      } else {
+        melodyIn.gain.value = mVal;
+        drumIn.gain.value = dVal;
+        bassIn.gain.value = bVal;
+        chordsIn.gain.value = cVal;
+      }
+    }
+
     applyWet(reverbWet);
+    applyMix(mixLevels);
 
     return {
       melodyIn,
@@ -204,6 +231,9 @@
       masterGain,
       setReverbWet(val) {
         applyWet(val, ctx.currentTime);
+      },
+      setMixLevels(mix) {
+        applyMix(mix, ctx.currentTime);
       },
       setReverbRoom(nextRoomId) {
         const key = nextRoomId || "hall";
@@ -260,7 +290,7 @@
 
     switch (instrumentId) {
       case "piano":
-        synthPiano(ctx, destination, freq, t0, holdDur, vel, isHeld);
+        synthPiano(ctx, destination, freq, t0, holdDur, vel, isHeld, noiseBuffer);
         break;
       case "synth":
         synthAnalog(ctx, destination, freq, t0, holdDur, vel);
@@ -339,14 +369,14 @@
     osc3.stop(endTime);
   }
 
-  function synthPiano(ctx, destination, freq, t0, holdDur, vel, isHeld) {
+  function synthPiano(ctx, destination, freq, t0, holdDur, vel, isHeld, noiseBuffer) {
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
-    const startCutoff = Math.min(10000, freq * 10);
-    const bodyCutoff = Math.min(3600, Math.max(900, freq * 3.2));
+    const startCutoff = Math.min(14000, freq * 14);
+    const bodyCutoff = Math.min(5400, Math.max(1400, freq * 4.8));
     filter.frequency.setValueAtTime(startCutoff, t0);
-    filter.frequency.exponentialRampToValueAtTime(bodyCutoff, t0 + 0.28);
-    filter.Q.value = 0.9;
+    filter.frequency.exponentialRampToValueAtTime(bodyCutoff, t0 + 0.42);
+    filter.Q.value = 1.1;
 
     const env = ctx.createGain();
     filter.connect(env);
@@ -361,39 +391,70 @@
     osc2.frequency.setValueAtTime(freq, t0);
     osc2.detune.setValueAtTime(2.5, t0);
     const g2 = ctx.createGain();
-    g2.gain.value = 0.24;
+    g2.gain.value = 0.34;
 
     const osc3 = ctx.createOscillator();
     osc3.type = "sine";
     osc3.frequency.setValueAtTime(freq * 2, t0);
     const g3 = ctx.createGain();
-    g3.gain.value = 0.22;
+    g3.gain.value = 0.3;
+
+    // Bright upper partial for crisp piano sparkle on attack
+    const osc4 = ctx.createOscillator();
+    osc4.type = "sine";
+    osc4.frequency.setValueAtTime(freq * 3, t0);
+    const g4 = ctx.createGain();
+    g4.gain.setValueAtTime(0.18, t0);
+    g4.gain.exponentialRampToValueAtTime(0.015, t0 + 0.22);
 
     osc1.connect(filter);
     osc2.connect(g2);
     g2.connect(filter);
     osc3.connect(g3);
     g3.connect(filter);
+    osc4.connect(g4);
+    g4.connect(filter);
 
-    const peak = 0.36 * vel;
+    // Crisp wooden hammer strike transient for stronger initial "hit"
+    if (noiseBuffer) {
+      const hammer = ctx.createBufferSource();
+      hammer.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = Math.min(4800, Math.max(1600, freq * 4.5));
+      bp.Q.value = 1.8;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, t0);
+      hg.gain.linearRampToValueAtTime(0.11 * vel, t0 + 0.002);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.02);
+      hammer.connect(bp);
+      bp.connect(hg);
+      hg.connect(destination);
+      hammer.start(t0);
+      hammer.stop(t0 + 0.026);
+    }
+
+    const peak = 0.48 * vel;
     const gateDur = isHeld ? holdDur : Math.max(0.24, holdDur * 1.15);
     const release = isHeld ? 0.11 : 0.18;
     const releaseStart = t0 + gateDur;
     const endTime = releaseStart + release + 0.03;
 
     env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(peak, t0 + 0.007);
+    env.gain.linearRampToValueAtTime(peak, t0 + 0.0035);
     // Natural piano string decay while key is held
-    const sustainLevel = Math.max(peak * 0.14, peak * Math.exp(-gateDur * 1.15));
+    const sustainLevel = Math.max(peak * 0.16, peak * Math.exp(-gateDur * 1.1));
     env.gain.exponentialRampToValueAtTime(sustainLevel, releaseStart);
     env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + release);
 
     osc1.start(t0);
     osc2.start(t0);
     osc3.start(t0);
+    osc4.start(t0);
     osc1.stop(endTime);
     osc2.stop(endTime);
     osc3.stop(endTime);
+    osc4.stop(endTime);
   }
 
   function synthAnalog(ctx, destination, freq, t0, holdDur, vel) {
@@ -599,7 +660,7 @@
       osc.type = "triangle";
       osc.frequency.setValueAtTime(215, t0);
       osc.frequency.exponentialRampToValueAtTime(118, t0 + 0.075);
-      gain.gain.setValueAtTime(0.68, t0);
+      gain.gain.setValueAtTime(0.8, t0);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
       osc.start(t0);
       osc.stop(t0 + 0.24);
@@ -610,7 +671,7 @@
     if (kit === "acoustic") {
       osc.frequency.setValueAtTime(132, t0);
       osc.frequency.exponentialRampToValueAtTime(52, t0 + 0.08);
-      gain.gain.setValueAtTime(0.85, t0);
+      gain.gain.setValueAtTime(0.98, t0);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
       // Soft beater thump
       if (noiseBuffer) {
@@ -621,7 +682,7 @@
         bp.frequency.value = 320;
         bp.Q.value = 1.2;
         const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.24, t0);
+        ng.gain.setValueAtTime(0.28, t0);
         ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.032);
         src.connect(bp);
         bp.connect(ng);
@@ -635,7 +696,7 @@
       // Electronic punchy 808/909 kick
       osc.frequency.setValueAtTime(160, t0);
       osc.frequency.exponentialRampToValueAtTime(45, t0 + 0.085);
-      gain.gain.setValueAtTime(0.92, t0);
+      gain.gain.setValueAtTime(1.06, t0);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.3);
       // Crisp attack click
       const click = ctx.createOscillator();
@@ -643,7 +704,7 @@
       click.frequency.setValueAtTime(920, t0);
       click.frequency.exponentialRampToValueAtTime(120, t0 + 0.012);
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(0.28, t0);
+      cg.gain.setValueAtTime(0.34, t0);
       cg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.015);
       click.connect(cg);
       cg.connect(dest);
@@ -1167,7 +1228,7 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         this.ctx = new AudioCtx();
         const { song } = this.getState();
-        this.graph = createAudioGraph(this.ctx, song.reverbRoom, song.reverbWet);
+        this.graph = createAudioGraph(this.ctx, song.reverbRoom, song.reverbWet, song.mix);
         this.noiseBuffer = createNoiseBuffer(this.ctx, 1.5);
       }
       if (this.ctx.state === "suspended") {
@@ -1182,6 +1243,11 @@
       if (roomId) {
         this.graph.setReverbRoom(roomId);
       }
+    }
+
+    updateMix(mix) {
+      if (!this.graph) return;
+      this.graph.setMixLevels(mix);
     }
 
     resetSidechainIfDisabled(sidechainEnabled) {

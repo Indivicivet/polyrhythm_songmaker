@@ -134,6 +134,14 @@
       reverbNum: document.getElementById("reverb-num"),
       sidechainSlider: document.getElementById("sidechain-slider"),
       sidechainNum: document.getElementById("sidechain-num"),
+      mixMelodySlider: document.getElementById("mix-melody-slider"),
+      mixMelodyNum: document.getElementById("mix-melody-num"),
+      mixDrumsSlider: document.getElementById("mix-drums-slider"),
+      mixDrumsNum: document.getElementById("mix-drums-num"),
+      mixBassSlider: document.getElementById("mix-bass-slider"),
+      mixBassNum: document.getElementById("mix-bass-num"),
+      mixChordsSlider: document.getElementById("mix-chords-slider"),
+      mixChordsNum: document.getElementById("mix-chords-num"),
       advancedBar: document.getElementById("advanced-bar"),
       advancedCheck: document.getElementById("advanced-check"),
       advancedLabel: document.getElementById("advanced-label"),
@@ -629,6 +637,17 @@
       els.sidechainSlider.value = scPct;
       els.sidechainNum.value = scPct;
 
+      const mix = song.mix || { melody: 1, drums: 1, bass: 1, chords: 1 };
+      const syncMixPair = (slider, num, val) => {
+        const p = Math.round((val ?? 1) * 100);
+        slider.value = p;
+        num.value = p;
+      };
+      syncMixPair(els.mixMelodySlider, els.mixMelodyNum, mix.melody);
+      syncMixPair(els.mixDrumsSlider, els.mixDrumsNum, mix.drums);
+      syncMixPair(els.mixBassSlider, els.mixBassNum, mix.bass);
+      syncMixPair(els.mixChordsSlider, els.mixChordsNum, mix.chords);
+
       els.bpmSlider.value = song.bpm;
       els.bpmNum.value = song.bpm;
 
@@ -636,6 +655,7 @@
       els.cycleTimeReadout.textContent = `${cycleSec.toFixed(2)}s/bar`;
 
       audio.updateReverb(song.reverbWet, song.reverbRoom);
+      audio.updateMix(mix);
     }
 
     function updatePlayButtonUI() {
@@ -664,7 +684,15 @@
     }
 
     // Disable scroll wheel on range sliders (per interaction skill)
-    [els.reverbSlider, els.sidechainSlider, els.bpmSlider].forEach((slider) => {
+    [
+      els.reverbSlider,
+      els.sidechainSlider,
+      els.mixMelodySlider,
+      els.mixDrumsSlider,
+      els.mixBassSlider,
+      els.mixChordsSlider,
+      els.bpmSlider,
+    ].forEach((slider) => {
       slider.addEventListener(
         "wheel",
         (e) => {
@@ -854,6 +882,27 @@
     els.sidechainNum.addEventListener("change", () =>
       setSidechainPercent(els.sidechainNum.value)
     );
+
+    // Advanced bus mix sliders (Melody, Drums, Bass, Chords)
+    function bindMixSlider(key, slider, num) {
+      const apply = (pct) => {
+        const clamped = Math.max(0, Math.min(150, Math.round(Number(pct) || 0)));
+        if (!appState.song.mix) {
+          appState.song.mix = { melody: 1, drums: 1, bass: 1, chords: 1 };
+        }
+        appState.song.mix[key] = clamped / 100;
+        slider.value = clamped;
+        num.value = clamped;
+        audio.updateMix(appState.song.mix);
+        S.saveToLocalStorage(appState.song);
+      };
+      slider.addEventListener("input", () => apply(slider.value));
+      num.addEventListener("change", () => apply(num.value));
+    }
+    bindMixSlider("melody", els.mixMelodySlider, els.mixMelodyNum);
+    bindMixSlider("drums", els.mixDrumsSlider, els.mixDrumsNum);
+    bindMixSlider("bass", els.mixBassSlider, els.mixBassNum);
+    bindMixSlider("chords", els.mixChordsSlider, els.mixChordsNum);
 
     // BPM slider + synced numeric box
     function setBpmValue(val) {

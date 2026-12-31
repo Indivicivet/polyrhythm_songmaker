@@ -74,7 +74,7 @@
 
     const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const ctx = new OfflineCtx(2, Math.ceil(totalSec * sampleRate), sampleRate);
-    const graph = PolySong.Audio.createAudioGraph(ctx, song.reverbRoom, song.reverbWet);
+    const graph = PolySong.Audio.createAudioGraph(ctx, song.reverbRoom, song.reverbWet, song.mix);
     const noiseBuffer = PolySong.Audio.createNoiseBuffer(ctx, 1.5);
     const backing =
       song.autoBass || song.autoChords

@@ -73,11 +73,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 20px;
-  padding: 5px 14px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 6px 14px;
   background: #f8fafc;
   border-top: 1px solid var(--border);
   z-index: 19;
+}
+
+.adv-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
 }
 
 .bar-group {
@@ -510,7 +517,7 @@ body {
 }
 
 .adv-slider {
-  width: 150px;
+  width: 84px;
 }
 
 .tempo-group {
