@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PolySong — Polyrhythm Song Maker</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Top Control Bar -->
+      <header class="top-bar">
+        <div class="bar-group brand-group">
+          <div class="brand-mark" aria-label="PolySong">
+            <span class="brand-dots" aria-hidden="true">
+              <i style="background: #ef4444"></i>
+              <i style="background: #2563eb"></i>
+              <i style="background: #d97706"></i>
+            </span>
+            <span class="brand-title">PolySong</span>
+          </div>
+        </div>
+
+        <!-- Polyrhythm First-Class Controls -->
+        <div class="bar-group poly-group" title="Polyrhythm pulses (1 to 3 voices)">
+          <div class="pulse-inputs">
+            <input
+              id="pulse-0"
+              class="pulse-num pulse-0"
+              type="number"
+              min="1"
+              max="16"
+              value="3"
+              aria-label="Pulse 1"
+            />
+            <span class="ratio-colon">:</span>
+            <div id="pulse-1-wrap" class="pulse-slot-wrap">
+              <input
+                id="pulse-1"
+                class="pulse-num pulse-1"
+                type="number"
+                min="1"
+                max="16"
+                value="5"
+                aria-label="Pulse 2"
+              />
+              <button
+                id="remove-pulse-1"
+                class="pulse-remove-btn"
+                type="button"
+                title="Remove 2nd pulse"
+                aria-label="Remove 2nd pulse"
+              >
+                ×
+              </button>
+            </div>
+            <button
+              id="add-pulse-1"
+              class="mini-add-btn hidden"
+              type="button"
+              title="Add 2nd pulse"
+            >
+              +2nd
+            </button>
+            <span id="colon-2" class="ratio-colon hidden">:</span>
+            <div id="pulse-2-wrap" class="pulse-slot-wrap hidden">
+              <input
+                id="pulse-2"
+                class="pulse-num pulse-2"
+                type="number"
+                min="1"
+                max="16"
+                value="7"
+                aria-label="Pulse 3"
+              />
+              <button
+                id="remove-pulse-2"
+                class="pulse-remove-btn"
+                type="button"
+                title="Remove 3rd pulse"
+                aria-label="Remove 3rd pulse"
+              >
+                ×
+              </button>
+            </div>
+            <button
+              id="add-pulse-2"
+              class="mini-add-btn"
+              type="button"
+              title="Add 3rd polyrhythm pulse (e.g. 4:6:7)"
+            >
+              +3rd
+            </button>
+          </div>
+          <span id="lcm-badge" class="lcm-badge" title="Steps per cycle">LCM 15</span>
+          <div class="popover-anchor">
+            <button id="ratio-presets-btn" class="tool-btn" type="button" title="Polyrhythm ratios">
+              Ratios ▾
+            </button>
+            <div id="ratio-presets-menu" class="popover-menu hidden"></div>
+          </div>
+        </div>
+
+        <!-- Cycles & Extra Subdivision -->
+        <div class="bar-group">
+          <div class="compact-stepper" title="Number of cycles (bars)">
+            <span class="micro-label">Bars</span>
+            <button id="cycles-dec" class="step-btn" type="button" aria-label="Fewer bars">−</button>
+            <input id="cycles-input" class="tiny-num" type="number" min="1" max="8" value="2" aria-label="Bars" />
+            <button id="cycles-inc" class="step-btn" type="button" aria-label="More bars">+</button>
+          </div>
+          <div id="subdiv-seg" class="segmented" title="Extra subdivision multiplier on top of LCM">
+            <button type="button" data-val="1">×1</button>
+            <button type="button" data-val="2">×2</button>
+            <button type="button" data-val="3">×3</button>
+          </div>
+        </div>
+
+        <!-- Grid View & Zoom -->
+        <div class="bar-group">
+          <div id="view-seg" class="segmented" title="Show all LCM steps or only active pulse beats">
+            <button type="button" data-val="all">All</button>
+            <button type="button" data-val="beats">Beats</button>
+          </div>
+          <div class="zoom-controls" title="Horizontal zoom (or Ctrl+Scroll)">
+            <button id="zoom-out" class="icon-btn" type="button" aria-label="Zoom out">−</button>
+            <button id="zoom-fit" class="tool-btn compact-btn" type="button" title="Fit width">Fit</button>
+            <button id="zoom-in" class="icon-btn" type="button" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+
+        <!-- Scale & Octaves -->
+        <div class="bar-group">
+          <div id="scale-seg" class="segmented" title="Scale (Right-click notes for sharps/flats in diatonic scales)">
+            <button type="button" data-val="major">Maj</button>
+            <button type="button" data-val="minor">Min</button>
+            <button type="button" data-val="pentatonic">Pent</button>
+            <button type="button" data-val="chromatic">Chrom</button>
+          </div>
+          <div id="octaves-seg" class="segmented" title="Octave range">
+            <button type="button" data-val="2">2</button>
+            <button type="button" data-val="2.5">2.5</button>
+            <button type="button" data-val="3">3</button>
+            <button type="button" data-val="3.5">3.5</button>
+            <button type="button" data-val="4">4</button>
+          </div>
+          <span class="micro-label">oct</span>
+        </div>
+
+        <!-- Actions -->
+        <div class="bar-group bar-right">
+          <button id="undo-btn" class="icon-btn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button id="redo-btn" class="icon-btn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+          <button id="clear-btn" class="tool-btn" type="button" title="Clear notes & drums">Clear</button>
+          <div class="popover-anchor">
+            <button id="settings-btn" class="tool-btn" type="button">Settings</button>
+            <div id="settings-popover" class="popover-panel hidden">
+              <div class="pop-row">
+                <span class="pop-label">Key root</span>
+                <div id="root-grid" class="chip-grid-6"></div>
+              </div>
+              <div class="pop-row">
+                <span class="pop-label">Start octave</span>
+                <div id="start-oct-seg" class="segmented">
+                  <button type="button" data-val="2">C2</button>
+                  <button type="button" data-val="3" class="active">C3</button>
+                  <button type="button" data-val="4">C4</button>
+                </div>
+              </div>
+              <div class="pop-row">
+                <span class="pop-label">Reverb room</span>
+                <div id="reverb-room-seg" class="segmented">
+                  <button type="button" data-val="room">Room</button>
+                  <button type="button" data-val="hall" class="active">Hall</button>
+                  <button type="button" data-val="cathedral">Cathedral</button>
+                </div>
+              </div>
+              <div class="pop-row">
+                <span class="pop-label">BPM tracks</span>
+                <div id="bpm-anchor-seg" class="segmented"></div>
+              </div>
+              <div class="pop-hint">
+                Click &amp; drag horizontally to hold notes. Right-click a melody cell for ♯ / ♭ accidentals.
+              </div>
+            </div>
+          </div>
+          <div class="popover-anchor">
+            <button id="io-btn" class="tool-btn primary-outline" type="button">Save / Export</button>
+            <div id="io-popover" class="popover-panel hidden">
+              <div class="pop-section-title">Starter songs</div>
+              <div id="preset-songs-list" class="preset-list"></div>
+              <div class="pop-divider"></div>
+              <div class="pop-section-title">Share &amp; project file</div>
+              <div class="pop-btn-row">
+                <button id="copy-link-btn" class="tool-btn" type="button">Copy URL</button>
+                <button id="save-json-btn" class="tool-btn" type="button">Save JSON</button>
+                <button id="load-json-btn" class="tool-btn" type="button">Load JSON</button>
+                <input id="load-json-input" type="file" accept=".json,application/json" class="hidden" />
+              </div>
+              <div class="pop-divider"></div>
+              <div class="pop-section-title">Audio &amp; MIDI export</div>
+              <div class="pop-export-loops">
+                <span class="micro-label">Loops</span>
+                <div id="export-loops-seg" class="segmented">
+                  <button type="button" data-val="1">1×</button>
+                  <button type="button" data-val="2" class="active">2×</button>
+                  <button type="button" data-val="4">4×</button>
+                </div>
+              </div>
+              <div class="pop-btn-row">
+                <button id="export-wav-btn" class="tool-btn accent-btn" type="button">Export WAV</button>
+                <button id="export-midi-btn" class="tool-btn" type="button">Export MIDI</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Workspace Stage -->
+      <main class="stage">
+        <!-- Row 1: Top Polyrhythm Pulse Ruler -->
+        <div class="stage-row ruler-row">
+          <div id="ruler-corner" class="left-gutter ruler-corner"></div>
+          <div id="ruler-viewport" class="canvas-viewport ruler-viewport">
+            <canvas id="ruler-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Row 2: Scrollable Melody Grid -->
+        <div class="stage-row melody-row">
+          <div id="pitch-gutter" class="left-gutter pitch-gutter"></div>
+          <div id="melody-viewport" class="canvas-viewport melody-viewport">
+            <canvas id="melody-canvas"></canvas>
+          </div>
+        </div>
+
+        <!-- Row 3: Pinned Drum Grid with Polyrhythm Auto-Populate -->
+        <div class="stage-row drum-row">
+          <div id="drum-gutter" class="left-gutter drum-gutter"></div>
+          <div id="drum-viewport" class="canvas-viewport drum-viewport">
+            <canvas id="drum-canvas"></canvas>
+          </div>
+        </div>
+      </main>
+
+      <!-- Bottom Transport & Sound Bar -->
+      <footer class="bottom-bar">
+        <button
+          id="play-btn"
+          class="play-btn"
+          type="button"
+          title="Play / Stop (Space)"
+          aria-label="Play"
+        >
+          <span class="play-icon">▶</span>
+        </button>
+
+        <!-- Melody Voice + Reverb -->
+        <div class="bar-group">
+          <div id="melody-inst-seg" class="segmented" title="Main instrument">
+            <button type="button" data-val="marimba">Marimba</button>
+            <button type="button" data-val="piano">Piano</button>
+            <button type="button" data-val="synth">Synth</button>
+            <button type="button" data-val="strings">Strings</button>
+            <button type="button" data-val="woodwind">Woodwind</button>
+          </div>
+
+          <div class="slider-pair" title="Main instrument reverb amount">
+            <span class="micro-label">Reverb</span>
+            <input
+              id="reverb-slider"
+              class="range-input"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="30"
+              aria-label="Reverb amount"
+            />
+            <input
+              id="reverb-num"
+              class="pair-num"
+              type="number"
+              min="0"
+              max="100"
+              value="30"
+              aria-label="Reverb percent"
+            />
+            <span class="unit-label">%</span>
+          </div>
+        </div>
+
+        <!-- Drum Kit & Snare Toggle -->
+        <div class="bar-group">
+          <div id="drum-kit-seg" class="segmented" title="Drum kit sound">
+            <button type="button" data-val="electronic">Electronic</button>
+            <button type="button" data-val="acoustic">Acoustic</button>
+            <button type="button" data-val="wood">Wood</button>
+          </div>
+          <button
+            id="snare-toggle-btn"
+            class="toggle-chip active"
+            type="button"
+            title="Show or hide snare drum row"
+          >
+            Snare
+          </button>
+        </div>
+
+        <!-- Tempo -->
+        <div class="bar-group bar-right">
+          <div class="slider-pair tempo-pair" title="Tempo in BPM">
+            <span class="micro-label">Tempo</span>
+            <input
+              id="bpm-slider"
+              class="range-input tempo-slider"
+              type="range"
+              min="40"
+              max="240"
+              step="1"
+              value="112"
+              aria-label="Tempo BPM"
+            />
+            <input
+              id="bpm-num"
+              class="pair-num"
+              type="number"
+              min="40"
+              max="240"
+              value="112"
+              aria-label="Tempo BPM number"
+            />
+            <span id="cycle-time-readout" class="unit-label cycle-time">1.61s/bar</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Floating Right-Click Accidental Menu -->
+    <div id="accidental-menu" class="context-menu hidden" role="menu"></div>
+
+    <!-- Subtle Status Toast -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script defer src="js/polyrhythm.js"></script>
+    <script defer src="js/theory.js"></script>
+    <script defer src="js/state.js"></script>
+    <script defer src="js/audio.js"></script>
+    <script defer src="js/export.js"></script>
+    <script defer src="js/canvas.js"></script>
+    <script defer src="js/app.js"></script>
+  </body>
+</html>
